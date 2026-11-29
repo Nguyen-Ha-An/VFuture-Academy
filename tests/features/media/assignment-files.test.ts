@@ -36,7 +36,7 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 
 type Row = Record<string, unknown>;
 
-function fixture() {
+function fixture(expectedFilesOrigin = 'https://files.vfuturelabs.org') {
   const rows: Record<string, Row[]> = {
     academy_assignment_files: [], media_upload_reservations: [], media_assets: [], assignment_submissions: [], submission_files: [],
     course_versions: [{ id: version, course_id: course }],
@@ -76,7 +76,7 @@ function fixture() {
   mocks.database.mockReturnValue(database);
   let failFirstUpload = true;
   const files = vi.fn(async (url: string, options: RequestInit) => {
-    expect(new URL(url).origin).toBe('https://files.vfuturelabs.org');
+    expect(new URL(url).origin).toBe(expectedFilesOrigin);
     const headers = new Headers(options.headers);
     expect(headers.get('x-files-record-proof')).toMatch(/^\d{10}\.[0-9a-f]{64}$/);
     if (options.method === 'POST') {
@@ -138,6 +138,29 @@ it('retries the actual learner upload transport and keeps replacement and rollba
   const legacy = await h.download('asset_legacy');
   expect(legacy.status).toBe(302);
   expect(legacy.headers.get('location')).toBe('https://storage.example/authorized-fixture');
+});
+
+it('routes private assignment upload and download to the explicitly selected preview origin', async () => {
+  const previewOrigin = 'https://academy-files-preview.azurestaticapps.net';
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  vi.stubEnv('ACADEMY_FILES_ORIGIN_MODE', 'preview');
+  vi.stubEnv('ACADEMY_FILES_PREVIEW_ORIGIN', previewOrigin);
+  const h = fixture(previewOrigin);
+  const uploaded = await h.upload('%PDF-1.4\npreview\n%%EOF\n');
+  const downloaded = await h.download(uploaded.assetId);
+  expect(downloaded.status).toBe(200);
+  expect(await downloaded.text()).toContain('preview');
+  expect(h.files.mock.calls.every(([url]) => new URL(url).origin === previewOrigin)).toBe(true);
+});
+
+it('refuses a preview assignment pilot without its approved Files origin before fetching', async () => {
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  vi.stubEnv('ACADEMY_FILES_ORIGIN_MODE', 'preview');
+  vi.stubEnv('ACADEMY_FILES_PREVIEW_ORIGIN', '');
+  const h = fixture();
+  await expect(h.upload('%PDF-1.4\npreview\n%%EOF\n')).rejects.toMatchObject({ code: 'FILES_ORIGIN_UNAVAILABLE' });
+  expect(h.files).not.toHaveBeenCalled();
 });
 
 it('denies a wrong learner, a wrong submission school and a revoked learner before fetching bytes', async () => {

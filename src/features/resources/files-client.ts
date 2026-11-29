@@ -4,8 +4,8 @@ import { z } from 'zod';
 
 import { ApiError } from '@/lib/api';
 import { readBodyLimited } from '@/lib/body-limit';
+import { resolveFilesOrigin } from '@/features/files/origin';
 
-const FILES_ORIGIN = 'https://files.vfuturelabs.org';
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const pdfRecord = z.object({
   fileId: z.string().uuid(),
@@ -31,7 +31,7 @@ export function academyFilesSourceRef(resourceId: string) {
 }
 
 export function academyFilesReleaseUrl(resourceId: string) {
-  return `${FILES_ORIGIN}/r/academy-${resourceId}/v1`;
+  return `${resolveFilesOrigin()}/r/academy-${resourceId}/v1`;
 }
 
 export function createAcademyFilesClient({
@@ -47,7 +47,8 @@ export function createAcademyFilesClient({
     }
     const headers = new Headers(options.headers);
     if (service) headers.set('Authorization', `Bearer ${token}`);
-    const response = await fetcher(new URL(path, FILES_ORIGIN), {
+    const origin = resolveFilesOrigin();
+    const response = await fetcher(new URL(path, origin), {
       ...options, headers, redirect: 'error', cache: 'no-store',
       signal: AbortSignal.timeout(options.method === 'POST' ? 15_000 : 3_000),
     }).catch(() => { throw new ApiError(503, 'FILES_UNAVAILABLE', 'The Files service is temporarily unavailable'); });
@@ -105,6 +106,7 @@ export function createAcademyFilesClient({
     },
 
     async publishedOpenUrl(resourceId: string, id: string, fileId: string, sha256: string, sizeBytes: number) {
+      const origin = resolveFilesOrigin();
       const path = `/api/v1/public/releases/academy-${resourceId}/v1`;
       const result = z.object({ release: publicRelease }).safeParse(await read(path, {}, false));
       if (!result.success || result.data.release.releaseId !== id || result.data.release.primaryPdfId !== fileId) {
@@ -114,11 +116,11 @@ export function createAcademyFilesClient({
       if (!attachment || attachment.sha256 !== sha256 || attachment.sizeBytes !== sizeBytes) return null;
 
       if (attachment.shareUrl !== undefined) {
-        const shareUrl = `${FILES_ORIGIN}/api/f/academy-${resourceId}/v1`;
+        const shareUrl = `${origin}/api/f/academy-${resourceId}/v1`;
         return attachment.shareUrl === shareUrl ? shareUrl : null;
       }
 
-      const openUrl = `${FILES_ORIGIN}${path}/files/${fileId}/open`;
+      const openUrl = `${origin}${path}/files/${fileId}/open`;
       return attachment.openUrl === openUrl ? openUrl : null;
     },
   };

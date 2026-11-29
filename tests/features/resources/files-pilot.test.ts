@@ -215,6 +215,14 @@ describe('Academy Files resource pilot', () => {
 });
 
 describe('Academy Files client', () => {
+  beforeEach(() => {
+    vi.stubEnv('ACADEMY_FILES_ORIGIN_MODE', 'production');
+    vi.stubEnv('ACADEMY_FILES_PREVIEW_ORIGIN', '');
+    vi.stubEnv('ACADEMY_FILES_PREVIEW_HOSTNAME', '');
+    vi.stubEnv('VERCEL_ENV', 'production');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it('uses the fixed origin, sends scoped metadata, and omits the service token from public checks', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ file: { fileId, sizeBytes: file.size, sha256: digest, contentType: 'application/pdf' } }))
@@ -237,6 +245,36 @@ describe('Academy Files client', () => {
     expect(String(publicUrl)).toBe('https://files.vfuturelabs.org/api/v1/public/releases/academy-teacher-guide/v1');
     expect(new Headers(publicOptions?.headers).has('Authorization')).toBe(false);
     expect(publicOptions).toMatchObject({ redirect: 'error', cache: 'no-store' });
+  });
+
+  it('routes release calls to the configured preview origin and accepts only matching preview links', async () => {
+    const previewOrigin = 'https://academy-files-preview.azurestaticapps.net';
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('ACADEMY_FILES_ORIGIN_MODE', 'preview');
+    vi.stubEnv('ACADEMY_FILES_PREVIEW_ORIGIN', previewOrigin);
+    const previewOpenUrl = `${previewOrigin}/api/v1/public/releases/academy-${id}/v1/files/${fileId}/open`;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ file: { fileId, sizeBytes: file.size, sha256: digest, contentType: 'application/pdf' } }))
+      .mockResolvedValueOnce(Response.json({ release: { releaseId, status: 'in_review' } }))
+      .mockResolvedValueOnce(Response.json({ release: { releaseId, status: 'published', primaryPdfId: fileId, files: [
+        { fileId, sizeBytes: file.size, sha256: digest, contentType: 'application/pdf', openUrl: previewOpenUrl },
+      ] } }));
+    const client = createAcademyFilesClient({ token: 'synthetic-stage2-test-credential', fetcher });
+    expect(academyFilesReleaseUrl(id)).toBe(`${previewOrigin}/r/academy-${id}/v1`);
+    await client.upload(id, actorId, file);
+    await client.submit(id, actorId, fileId, 'Teacher guide');
+    await expect(client.publishedOpenUrl(id, releaseId, fileId, digest, file.size)).resolves.toBe(previewOpenUrl);
+    expect(fetcher.mock.calls.every(([url]) => new URL(String(url)).origin === previewOrigin)).toBe(true);
+    expect(fetcher.mock.calls.every(([, options]) => options?.redirect === 'error')).toBe(true);
+
+    const mismatched = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ release: {
+      releaseId, status: 'published', primaryPdfId: fileId, files: [
+        { fileId, sizeBytes: file.size, sha256: digest, contentType: 'application/pdf', openUrl: directUrl },
+      ],
+    } }));
+    await expect(createAcademyFilesClient({ fetcher: mismatched }).publishedOpenUrl(id, releaseId, fileId, digest, file.size))
+      .resolves.toBeNull();
   });
 
   it('holds a release with the exact source binding and accepts the Files 204 response', async () => {

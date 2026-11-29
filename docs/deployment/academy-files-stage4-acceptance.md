@@ -5,6 +5,7 @@ This checklist is a runbook for an **isolated Academy/Files pair only**. It does
 ## Preflight
 
 - Record the exact Academy and Files revisions and verify they belong to the isolated environment pair.
+- Set `ACADEMY_FILES_ORIGIN_MODE=preview` and `ACADEMY_FILES_PREVIEW_ORIGIN` to the approved HTTPS Files preview host. The default Files host is pinned to production; Vercel preview rejects an omitted preview mode. Only `*.azurestaticapps.net` is accepted by default. For a product-owned preview hostname, configure the exact matching `ACADEMY_FILES_PREVIEW_HOSTNAME` after it has been approved. Production mode never selects the preview origin.
 - Obtain explicit operator authorization and isolated synthetic identities for a learner, unrelated learner, wrong-school learner, and assigned grader. Include a signed-out browser context.
 - Configure Academy's `ACADEMY_FILES_ASSIGNMENT_COURSE_ID`, `ACADEMY_FILES_ASSIGNMENT_ITEM_ID`, service token and proof key for that isolated Files deployment. Configure the matching service grant and proof key in Files. Keep production `ACADEMY_FILES_ASSIGNMENT_WRITES_ENABLED=false`.
 - Use a synthetic PDF no larger than 4 MiB; record SHA-256 and byte length. Do not put credentials, user emails, tokens, proof keys or signed URLs in the evidence.
