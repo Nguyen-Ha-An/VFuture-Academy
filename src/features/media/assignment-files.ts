@@ -127,6 +127,7 @@ function fileHeaders(attachment: AssignmentFile, action: 'upload' | 'download', 
   const proof = createHmac('sha256', Buffer.from(secret, 'hex')).update(payload).digest('hex');
   return new Headers({
     Authorization: 'Bearer ' + token,
+    'X-Files-Service-Authorization': 'Bearer ' + token,
     'X-Files-Source-Ref': attachment.source_ref,
     'X-Files-Record-Proof': expires + '.' + proof,
   });

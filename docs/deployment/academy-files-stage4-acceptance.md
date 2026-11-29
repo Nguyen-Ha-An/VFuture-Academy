@@ -10,6 +10,7 @@ This checklist is a runbook for an **isolated Academy/Files pair only**. It does
 - Configure Academy's `ACADEMY_FILES_ASSIGNMENT_COURSE_ID`, `ACADEMY_FILES_ASSIGNMENT_ITEM_ID`, service token and proof key for that isolated Files deployment. Configure the matching service grant and proof key in Files. Keep production `ACADEMY_FILES_ASSIGNMENT_WRITES_ENABLED=false`.
 - Use a synthetic PDF no larger than 4 MiB; record SHA-256 and byte length. Do not put credentials, user emails, tokens, proof keys or signed URLs in the evidence.
 - Confirm the normal Academy media route is used. Do not call Files directly as a learner or grader.
+- Academy server requests authenticate to Azure Files with the same scoped Files token in `Authorization` and `X-Files-Service-Authorization`; neither header carries the learner's or Studio user's credential. Redirects remain rejected.
 
 ## Private assignment reader
 

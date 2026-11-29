@@ -78,6 +78,9 @@ function fixture(expectedFilesOrigin = 'https://files.vfuturelabs.org') {
   const files = vi.fn(async (url: string, options: RequestInit) => {
     expect(new URL(url).origin).toBe(expectedFilesOrigin);
     const headers = new Headers(options.headers);
+    const serviceAuthorization = 'Bearer ' + process.env.ACADEMY_FILES_ASSIGNMENT_TOKEN;
+    expect(headers.get('authorization')).toBe(serviceAuthorization);
+    expect(headers.get('x-files-service-authorization')).toBe(serviceAuthorization);
     expect(headers.get('x-files-record-proof')).toMatch(/^\d{10}\.[0-9a-f]{64}$/);
     if (options.method === 'POST') {
       const operation = headers.get('idempotency-key')!;

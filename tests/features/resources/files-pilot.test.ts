@@ -238,12 +238,14 @@ describe('Academy Files client', () => {
     const [[uploadUrl, uploadOptions], [submitUrl, submitOptions], [publicUrl, publicOptions]] = fetcher.mock.calls;
     expect(String(uploadUrl)).toBe('https://files.vfuturelabs.org/api/v1/service/files');
     expect(new Headers(uploadOptions?.headers).get('Authorization')).toBe('Bearer ' + token);
+    expect(new Headers(uploadOptions?.headers).get('X-Files-Service-Authorization')).toBe('Bearer ' + token);
     expect(new Headers(uploadOptions?.headers).get('Idempotency-Key')).toBe(actorId);
     expect((uploadOptions?.body as FormData).get('sourceRef')).toBe('academy/resource/teacher-guide');
     expect(String(submitUrl)).toBe('https://files.vfuturelabs.org/api/v1/service/release-drafts');
     expect(JSON.parse(String(submitOptions?.body))).toMatchObject({ slug: 'academy-teacher-guide', version: 'v1', primaryPdfId: fileId });
     expect(String(publicUrl)).toBe('https://files.vfuturelabs.org/api/v1/public/releases/academy-teacher-guide/v1');
     expect(new Headers(publicOptions?.headers).has('Authorization')).toBe(false);
+    expect(new Headers(publicOptions?.headers).has('X-Files-Service-Authorization')).toBe(false);
     expect(publicOptions).toMatchObject({ redirect: 'error', cache: 'no-store' });
   });
 
@@ -286,6 +288,7 @@ describe('Academy Files client', () => {
     expect(options?.method).toBe('POST');
     expect(JSON.parse(String(options?.body))).toEqual({ sourceRef: `academy/resource/${id}` });
     expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer synthetic-stage2-test-credential');
+    expect(new Headers(options?.headers).get('X-Files-Service-Authorization')).toBe('Bearer synthetic-stage2-test-credential');
   });
 
   it('prefers the exact short link on the verified primary attachment', async () => {

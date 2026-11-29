@@ -46,7 +46,11 @@ export function createAcademyFilesClient({
       throw new ApiError(503, 'FILES_UNAVAILABLE', 'The Files service is not configured');
     }
     const headers = new Headers(options.headers);
-    if (service) headers.set('Authorization', `Bearer ${token}`);
+    if (service) {
+      const authorization = `Bearer ${token}`;
+      headers.set('Authorization', authorization);
+      headers.set('X-Files-Service-Authorization', authorization);
+    }
     const origin = resolveFilesOrigin();
     const response = await fetcher(new URL(path, origin), {
       ...options, headers, redirect: 'error', cache: 'no-store',
