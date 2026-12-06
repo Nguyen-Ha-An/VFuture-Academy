@@ -8,9 +8,9 @@ import { readBodyLimited } from '@/lib/body-limit';
 import type { supabaseService } from '@/lib/supabase/server';
 import { mediaAssetId } from './upload';
 import type { DirectUploadInput } from './direct-upload';
+import { resolveFilesOrigin } from '@/features/files/origin';
 
 const table = 'academy_assignment_files';
-const origin = 'https://files.vfuturelabs.org';
 const pdf = 'application/pdf';
 const maxBytes = 4 * 1024 * 1024;
 const uuid = z.string().uuid();
@@ -127,13 +127,14 @@ function fileHeaders(attachment: AssignmentFile, action: 'upload' | 'download', 
   const proof = createHmac('sha256', Buffer.from(secret, 'hex')).update(payload).digest('hex');
   return new Headers({
     Authorization: 'Bearer ' + token,
+    'X-Files-Service-Authorization': 'Bearer ' + token,
     'X-Files-Source-Ref': attachment.source_ref,
     'X-Files-Record-Proof': expires + '.' + proof,
   });
 }
 
 async function filesRequest(path: string, init: RequestInit) {
-  const response = await fetch(origin + '/api/v1/service/assignment-files' + path, {
+  const response = await fetch(resolveFilesOrigin() + '/api/v1/service/assignment-files' + path, {
     ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(14000),
   }).catch(() => { throw unavailable(); });
   if (response.status === 409) throw conflict();

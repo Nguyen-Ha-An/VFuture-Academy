@@ -8,6 +8,7 @@ import { supabaseService } from '@/lib/supabase/server';
 import { invalidatePublicCache } from '@/features/marketing/public-cache';
 import { assertContentAccess, type ContentReviewDatabase } from '@/features/admin/content-review';
 import { typedContentContext } from '@/features/admin/content-review-production';
+import { createResourceFilesPilot } from '@/features/resources/files-pilot';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -43,6 +44,9 @@ export const PUT = withHandler(async (request, routeContext) => {
   const document = envelope.document;
   if (typeof document === 'object' && document !== null && 'id' in document && document.id !== id) {
     throw new ApiError(400, 'ID_MISMATCH', 'Resource id must match the route id');
+  }
+  if (envelope.unpublish === true) {
+    await createResourceFilesPilot(supabaseService() as unknown as ResourceDatabase).holdBeforeUnpublish(id);
   }
   const result = await serviceFor(actor, context.scope).saveDraft(
     document,
