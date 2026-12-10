@@ -3,13 +3,12 @@ import { z } from 'zod';
 import { actorResourcePermissionCheck, createResourceService, type ResourceDatabase } from '@/features/resources/service';
 import { ApiError, ok, withHandler } from '@/lib/api';
 import { readStrictJsonBodyLimited } from '@/lib/body-limit';
-import { requirePermission, type Scope } from '@/lib/permissions';
+import { can, type requirePermission, type Scope } from '@/lib/permissions';
 import { supabaseService } from '@/lib/supabase/server';
 import { invalidatePublicCache } from '@/features/marketing/public-cache';
 import { assertContentAccess, type ContentReviewDatabase } from '@/features/admin/content-review';
 import { typedContentContext } from '@/features/admin/content-review-production';
 import { createResourceFilesPilot, isAcademyFilesPilot } from '@/features/resources/files-pilot';
-import { assertWorkspacePermission } from '@/features/workspace/context';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -47,19 +46,18 @@ export const PUT = withHandler(async (request, routeContext) => {
     throw new ApiError(400, 'ID_MISMATCH', 'Resource id must match the route id');
   }
   const holdPilot = envelope.unpublish === true && isAcademyFilesPilot(id);
-  if (holdPilot) {
-    if (context.scope.kind !== 'central') throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
-    assertWorkspacePermission(context, 'content.publish');
-    assertWorkspacePermission(context, 'resource.publish');
+  if (holdPilot && (context.scope.kind !== 'central' || !can(actor, 'content.publish', context.scope)
+    || !can(actor, 'resource.publish', context.scope))) {
+    throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
   }
   const result = await serviceFor(actor, context.scope).saveDraft(
     document,
     {
       unpublish: envelope.unpublish === true,
       expectedUpdatedAt: envelope.expectedUpdatedAt,
-      beforeUnpublish: holdPilot
-        ? () => createResourceFilesPilot(supabaseService() as unknown as ResourceDatabase).holdBeforeUnpublish(id)
-        : undefined,
+      ...(holdPilot ? {
+        beforeUnpublish: () => createResourceFilesPilot(supabaseService() as unknown as ResourceDatabase).holdBeforeUnpublish(id),
+      } : {}),
     },
   );
   if (envelope.unpublish === true) invalidatePublicCache('resources');
