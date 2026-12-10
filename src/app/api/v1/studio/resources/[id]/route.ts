@@ -8,7 +8,8 @@ import { supabaseService } from '@/lib/supabase/server';
 import { invalidatePublicCache } from '@/features/marketing/public-cache';
 import { assertContentAccess, type ContentReviewDatabase } from '@/features/admin/content-review';
 import { typedContentContext } from '@/features/admin/content-review-production';
-import { createResourceFilesPilot } from '@/features/resources/files-pilot';
+import { createResourceFilesPilot, isAcademyFilesPilot } from '@/features/resources/files-pilot';
+import { assertWorkspacePermission } from '@/features/workspace/context';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -45,12 +46,21 @@ export const PUT = withHandler(async (request, routeContext) => {
   if (typeof document === 'object' && document !== null && 'id' in document && document.id !== id) {
     throw new ApiError(400, 'ID_MISMATCH', 'Resource id must match the route id');
   }
-  if (envelope.unpublish === true) {
-    await createResourceFilesPilot(supabaseService() as unknown as ResourceDatabase).holdBeforeUnpublish(id);
+  const holdPilot = envelope.unpublish === true && isAcademyFilesPilot(id);
+  if (holdPilot) {
+    if (context.scope.kind !== 'central') throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
+    assertWorkspacePermission(context, 'content.publish');
+    assertWorkspacePermission(context, 'resource.publish');
   }
   const result = await serviceFor(actor, context.scope).saveDraft(
     document,
-    { unpublish: envelope.unpublish === true, expectedUpdatedAt: envelope.expectedUpdatedAt },
+    {
+      unpublish: envelope.unpublish === true,
+      expectedUpdatedAt: envelope.expectedUpdatedAt,
+      beforeUnpublish: holdPilot
+        ? () => createResourceFilesPilot(supabaseService() as unknown as ResourceDatabase).holdBeforeUnpublish(id)
+        : undefined,
+    },
   );
   if (envelope.unpublish === true) invalidatePublicCache('resources');
   return ok(result);
