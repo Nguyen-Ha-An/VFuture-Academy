@@ -71,5 +71,20 @@ export default async function StudioResourceDetailPage({ params }: PageProps) {
     && (document.branchScope?.scope ?? 'global') === 'global' && context.scope.kind === 'central'
     && can(actor, 'resource.publish', context.scope) && can(actor, 'content.publish', context.scope)
     && can(actor, 'resource.edit', context.scope);
-  return <div className="mx-auto flex w-full max-w-7xl flex-col gap-6"><EditorPageHeader backHref="/studio/resources" backLabel={t('back')} title={title} status={{ kind: 'content', value: knownStatus, label: statusLabel }} />{showFilesPilot ? <ResourceFilesPilot id={id} actorId={actor.userId} locale={locale === 'en' ? 'en' : 'vi'} writesEnabled={academyFilesWritesEnabled()} /> : null}<ResourceEditor key={id} recoveryKey={`studio:recovery:${context.actor.userId}:${scopeKey(context.scope)}:resource:${id}`} initialDocument={document} initialRecord={record} initialStatus={status as 'draft' | 'published' | 'archived'} isNew={id === 'new'} canPublish={can(actor, 'resource.publish', context.scope)} /></div>;
+  return (
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <EditorPageHeader backHref="/studio/resources" backLabel={t('back')} title={title} status={{ kind: 'content', value: knownStatus, label: statusLabel }} />
+      {showFilesPilot && record ? (
+        <ResourceFilesPilot
+          id={id}
+          actorId={actor.userId}
+          locale={locale === 'en' ? 'en' : 'vi'}
+          writesEnabled={academyFilesWritesEnabled()}
+          document={document}
+          updatedAt={record.updatedAt}
+        />
+      ) : null}
+      <ResourceEditor key={id} recoveryKey={`studio:recovery:${context.actor.userId}:${scopeKey(context.scope)}:resource:${id}`} initialDocument={document} initialRecord={record} initialStatus={status as 'draft' | 'published' | 'archived'} isNew={id === 'new'} canPublish={can(actor, 'resource.publish', context.scope)} />
+    </div>
+  );
 }

@@ -80,6 +80,39 @@ describe('resource service', () => {
     vi.clearAllMocks();
   });
 
+  it('checks the source revision and publish permission before holding delivery', async () => {
+    const updatedAt = '2026-12-10T02:30:00.000Z';
+    const published = {
+      id: 'prompting-guide', status: 'published', document: resource(), owner_id: actor.userId, updated_at: updatedAt,
+    };
+    const database = new DatabaseStub({
+      resources: [
+        { data: published, error: null },
+        { data: published, error: null },
+        { data: published, error: null },
+        { data: { ...published, status: 'draft' }, error: null },
+      ],
+    });
+    const beforeUnpublish = vi.fn(async () => {
+      expect(database.queries).toHaveLength(3);
+    });
+    const permission = vi.fn(async (permissionName: string) => {
+      if (permissionName === 'resource.publish') throw new Error('Publication scope required');
+      return actor;
+    });
+    const create = () => createResourceService({ database, requirePermission: permission });
+    await expect(create().saveDraft(resource(), { unpublish: true, expectedUpdatedAt: updatedAt, beforeUnpublish }))
+      .rejects.toThrow('Publication scope required');
+    permission.mockResolvedValue(actor);
+    await expect(create().saveDraft(resource(), {
+      unpublish: true, expectedUpdatedAt: '2026-12-10T02:29:00.000Z', beforeUnpublish,
+    })).rejects.toMatchObject({ status: 409 });
+    expect(beforeUnpublish).not.toHaveBeenCalled();
+    await expect(create().saveDraft(resource(), { unpublish: true, expectedUpdatedAt: updatedAt, beforeUnpublish }))
+      .resolves.toMatchObject({ status: 'draft' });
+    expect(beforeUnpublish).toHaveBeenCalledOnce();
+  });
+
   it('refuses to publish a stored resource containing an activity block', async () => {
     const invalid = resource() as Record<string, unknown>;
     invalid.body = {

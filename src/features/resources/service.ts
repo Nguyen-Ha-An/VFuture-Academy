@@ -236,7 +236,12 @@ export function createResourceService({ database, requirePermission, resolver, s
       return { document };
     },
 
-    async saveDraft(raw: unknown, options: { unpublish?: boolean; createOnly?: boolean; expectedUpdatedAt?: string } = {}) {
+    async saveDraft(raw: unknown, options: {
+      unpublish?: boolean;
+      createOnly?: boolean;
+      expectedUpdatedAt?: string;
+      beforeUnpublish?: () => Promise<void>;
+    } = {}) {
       const actor = await requirePermission('resource.edit');
       const document = await validatedResource(raw, referenceResolver);
       const current = await database.from('resources')
@@ -282,6 +287,7 @@ export function createResourceService({ database, requirePermission, resolver, s
       }
       if (published) await requirePermission('resource.publish');
       if (existing && options.expectedUpdatedAt !== undefined && !sameContentRevision('resource', typeof existing.updated_at === 'string' ? existing.updated_at : null, options.expectedUpdatedAt)) draftConflict(document.id);
+      if (published && options.unpublish) await options.beforeUnpublish?.();
       const now = new Date().toISOString();
       const draftRow = {
         id: document.id,
