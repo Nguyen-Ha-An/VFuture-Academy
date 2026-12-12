@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { contentReviewContext } from '@/features/admin/content-review-production';
 import { prepareCoursePublication, PublishChecklistSchema } from '@/features/studio/drafts';
 import { ApiError, ok, parseBody, withHandler } from '@/lib/api';
+import { invalidatePublicCache } from '@/features/marketing/public-cache';
+import { holdBeforeRestrictedReview } from '@/features/resources/review-hold';
 
 type Context = { params: Promise<{ reviewId: string }> };
 const RequestSchema = z.object({
@@ -40,10 +42,15 @@ export const POST = withHandler(async (request, routeContext) => {
   } else if (contentType !== 'course' && body.checklist) {
     throw new ApiError(400, 'CMS_COURSE_CHECKLIST_UNEXPECTED', 'The course checklist is valid only for course publication');
   }
-  return ok(await service.approveAndPublish(
+  if (contentType === 'resource') {
+    await holdBeforeRestrictedReview(service, reviewId, candidate, body.expectedRevision);
+  }
+  const publication = await service.approveAndPublish(
     reviewId,
     body.expectedRevision,
     body.note,
     prepared,
-  ), { headers: { 'cache-control': 'private, no-store' } });
+  );
+  if (contentType === 'resource') invalidatePublicCache('resources');
+  return ok(publication, { headers: { 'cache-control': 'private, no-store' } });
 });

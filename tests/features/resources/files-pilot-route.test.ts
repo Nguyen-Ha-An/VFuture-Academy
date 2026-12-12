@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   status: vi.fn(),
   refresh: vi.fn(),
+  withdrawPdf: vi.fn(),
 }));
 vi.mock('@/features/admin/content-review-production', () => ({ typedContentContext: mocks.context }));
 vi.mock('@/features/admin/content-review', () => ({ assertContentAccess: mocks.assertContentAccess }));
@@ -16,11 +17,13 @@ vi.mock('@/features/workspace/context', () => ({ assertWorkspacePermission: mock
 vi.mock('@/lib/supabase/server', () => ({ supabaseService: () => ({}) }));
 vi.mock('@/features/resources/files-pilot', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/resources/files-pilot')>(),
-  createResourceFilesPilot: () => ({ submit: mocks.submit, status: mocks.status, refresh: mocks.refresh }),
+  createResourceFilesPilot: () => ({
+    submit: mocks.submit, status: mocks.status, refresh: mocks.refresh, withdrawPdf: mocks.withdrawPdf,
+  }),
 }));
 vi.mock('server-only', () => ({}));
 
-import { GET, PATCH, POST } from '@/app/api/v1/studio/resources/[id]/files/route';
+import { DELETE, GET, PATCH, POST } from '@/app/api/v1/studio/resources/[id]/files/route';
 
 const actor = { userId: '4f32b9b4-c439-4244-872f-1f2b63227ab4' };
 const makeContext = (id = 'teacher-guide') => ({ params: Promise.resolve({ id }) });
@@ -40,6 +43,23 @@ describe('Academy Studio Files route', () => {
     mocks.assertWorkspacePermission.mockReturnValue(undefined);
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  it('requires a revision and Central publisher scope for a PDF hold', async () => {
+    const withdrawal = request('DELETE');
+    expect((await DELETE(withdrawal, makeContext())).status).toBe(428);
+    expect(mocks.withdrawPdf).not.toHaveBeenCalled();
+    const revision = '"2026-12-10T02:30:00.000Z"';
+    withdrawal.headers.set('If-Match', revision);
+    mocks.context.mockResolvedValueOnce({ context: { actor, scope: { kind: 'branch' } } });
+    expect((await DELETE(withdrawal, makeContext())).status).toBe(403);
+    expect(mocks.withdrawPdf).not.toHaveBeenCalled();
+    vi.stubEnv('ACADEMY_FILES_PILOT_WRITES_ENABLED', 'false');
+    mocks.withdrawPdf.mockResolvedValueOnce({ status: 'withdrawn' });
+    const result = await DELETE(withdrawal, makeContext());
+    expect(result.status).toBe(200);
+    expect(mocks.withdrawPdf).toHaveBeenCalledWith('teacher-guide', revision);
+    expect(mocks.context).toHaveBeenCalledWith(withdrawal, 'content.publish', 'resource.publish', true);
+  });
 
   it('denies cross-origin uploads and branch workspaces before any service request', async () => {
     const deniedOrigin = await POST(request('POST', 'https://example.test'), makeContext());

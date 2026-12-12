@@ -80,7 +80,6 @@ export default async function StudioResourceDetailPage({ params }: PageProps) {
           actorId={actor.userId}
           locale={locale === 'en' ? 'en' : 'vi'}
           writesEnabled={academyFilesWritesEnabled()}
-          document={document}
           updatedAt={record.updatedAt}
         />
       ) : null}

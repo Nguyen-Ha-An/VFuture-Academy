@@ -1,9 +1,9 @@
 import { actorResourcePermissionCheck, createResourceService, type ResourceDatabase } from '@/features/resources/service';
-import { ok, withHandler } from '@/lib/api';
+import { ApiError, ok, parseBody, withHandler } from '@/lib/api';
 import { supabaseService } from '@/lib/supabase/server';
 import { invalidatePublicCache } from '@/features/marketing/public-cache';
 import { z } from 'zod';
-import { parseBody } from '@/lib/api';
+import { isAcademyFilesPilot } from '@/features/resources/files-pilot';
 import { assertContentAccess, type ContentReviewDatabase } from '@/features/admin/content-review';
 import { typedContentContext } from '@/features/admin/content-review-production';
 
@@ -20,6 +20,9 @@ export const POST = withHandler(async (request, routeContext) => {
   const { id } = await (routeContext as Context).params;
   await assertContentAccess(supabaseService() as unknown as ContentReviewDatabase, actor, 'resource', id, 'content.read');
   const body = await parseBody(PublishSchema, request);
+  if (isAcademyFilesPilot(id)) {
+    throw new ApiError(409, 'CMS_REVIEW_REQUIRED', 'Publish Files resources through the Central review queue');
+  }
   const service = createResourceService({
     database: supabaseService() as unknown as ResourceDatabase,
     requirePermission: actorResourcePermissionCheck(actor, context.scope),

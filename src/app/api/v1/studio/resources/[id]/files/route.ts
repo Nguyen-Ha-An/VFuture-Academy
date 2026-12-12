@@ -5,6 +5,7 @@ import { type ResourceDatabase } from '@/features/resources/service';
 import { assertWorkspacePermission } from '@/features/workspace/context';
 import { ApiError, ok, withHandler } from '@/lib/api';
 import { supabaseService } from '@/lib/supabase/server';
+import { invalidatePublicCache } from '@/features/marketing/public-cache';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -36,4 +37,13 @@ export const POST = withHandler(async (request, routeContext) => {
 export const PATCH = withHandler(async (request, routeContext) => {
   const { id, pilot } = await authorize(request, routeContext, true);
   return ok(await pilot.refresh(id), privateResponse);
+});
+
+export const DELETE = withHandler(async (request, routeContext) => {
+  const { id, pilot } = await authorize(request, routeContext, true);
+  const revision = request.headers.get('If-Match');
+  if (!revision) throw new ApiError(428, 'REVISION_REQUIRED', 'Reload the resource before withdrawing the PDF');
+  const state = await pilot.withdrawPdf(id, revision);
+  invalidatePublicCache('resources');
+  return ok(state, privateResponse);
 });

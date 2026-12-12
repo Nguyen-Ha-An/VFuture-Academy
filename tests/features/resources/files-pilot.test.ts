@@ -25,6 +25,7 @@ const doc = {
 function fixtureDatabase() {
   let journal: Record<string, unknown> | null = null;
   const source: Record<string, unknown> = {
+    updated_at: '2026-12-10T02:30:00.000Z',
     id, document: doc, status: 'published', branch_scope: { scope: 'global' }, ownership_kind: 'central',
   };
   return {
@@ -168,7 +169,11 @@ describe('Academy Files resource pilot', () => {
       expect(files.holdRelease).not.toHaveBeenCalled();
       return { releaseId, status: 'published', releaseUrl: academyFilesReleaseUrl(id) };
     });
-    await pilot.holdBeforeUnpublish(id);
+    await expect(pilot.withdrawPdf(id, '"2026-12-10T02:29:00.000Z"')).rejects.toMatchObject({ status: 412 });
+    expect(files.holdRelease).not.toHaveBeenCalled();
+    await pilot.withdrawPdf(id, JSON.stringify(data.source.updated_at));
+    await expect(pilot.withdrawPdf(id, JSON.stringify(data.source.updated_at))).resolves.toEqual({ status: 'withdrawn' });
+    expect(files.holdRelease).toHaveBeenCalledTimes(1);
     expect(files.holdRelease).toHaveBeenCalledWith(id, releaseId);
     expect(data.journal()).toMatchObject({ withdrawn: true, release_url: null });
     await expect(pilot.publicUrl(id)).resolves.toBeNull();
