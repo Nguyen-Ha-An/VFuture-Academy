@@ -90,10 +90,10 @@ describe("application shells", () => {
     render(<Provider><StudioShell entries={allWorkspaces} permissions={['course.read', 'bank.edit', 'media.upload', 'submission.grade', 'exam.release', 'resource.edit', 'opportunity.edit', 'project.edit', 'user.manage.global', 'admin.access', 'analytics.global.read']}><p>content</p></StudioShell></Provider>);
     expect(screen.getAllByRole("navigation", { name: vi.common.studioNavigation }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "Khoá học" }).every((link) => link.getAttribute("href") === "/studio/courses")).toBe(true);
-    expect(screen.getAllByRole("link", { name: "Thư viện nội dung" }).every((link) => link.getAttribute("href") === "/studio/library")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Thư viện" }).every((link) => link.getAttribute("href") === "/studio/library")).toBe(true);
     expect(screen.getAllByRole("link", { name: "Ngân hàng câu hỏi" }).every(link=>link.getAttribute("href")==="/studio/bank")).toBe(true);
-    expect(screen.queryByRole("link", { name: "Chấm điểm" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Báo cáo học tập" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Chấm bài" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Báo cáo" })).toBeNull();
   });
 
   it("offers every authorized workspace from the server-resolved entries", () => {
@@ -101,7 +101,7 @@ describe("application shells", () => {
 
     const switchers = screen.getAllByRole("navigation", { name: vi.common.workspaces });
     expect(switchers.length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: "Khảo thí & đánh giá" }).every(link=>link.getAttribute("href")==="/grading")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Giảng dạy" }).every(link=>link.getAttribute("href")==="/grading")).toBe(true);
     expect(screen.getAllByRole("link", { name: "Quản trị" }).every(link=>link.getAttribute("href")==="/admin")).toBe(true);
     expect(screen.getAllByRole("link", { name: "Studio" })[0]).toHaveAttribute("aria-current", "page");
   });
@@ -110,7 +110,7 @@ describe("application shells", () => {
     render(<Provider><StudioShell entries={{ studio: "/studio", grading: null, admin: null }} permissions={['course.read', 'submission.grade', 'admin.access']}><p>content</p></StudioShell></Provider>);
 
     expect(screen.queryByRole("navigation", { name: vi.common.workspaces })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Khảo thí & đánh giá" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Giảng dạy" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Quản trị" })).toBeNull();
   });
 
@@ -120,18 +120,18 @@ describe("application shells", () => {
 
     expect(screen.getAllByRole("navigation", { name: vi.common.gradingNavigation }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: "Đánh giá" }).every(link=>link.getAttribute("href")==="/grading/assessments")).toBe(true);
-    expect(screen.getAllByRole("link", { name: "Hàng đợi chấm điểm" }).every(link=>link.getAttribute("href")==="/grading/queue")).toBe(true);
-    expect(screen.getAllByRole("link", { name: "Báo cáo học tập" }).every(link=>link.getAttribute("href")==="/grading/reports")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Chấm bài" }).every(link=>link.getAttribute("href")==="/grading/queue")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Báo cáo" }).every(link=>link.getAttribute("href")==="/grading/reports")).toBe(true);
     expect(document.querySelector('nav a[href="/grading/queue"]')).toHaveAttribute("aria-current", "page");
-    expect(screen.getAllByRole("link", { name: "Khảo thí & đánh giá" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "Giảng dạy" })[0]).toHaveAttribute("aria-current", "page");
   });
 
   it("omits grading destinations a report-only operator cannot reach", () => {
     navigationMocks.pathname = "/grading/reports";
     render(<Provider><GradingShell entries={{ studio: null, grading: "/grading", admin: null }} permissions={['report.branch.read']}><p>content</p></GradingShell></Provider>);
 
-    expect(screen.getAllByRole("link", { name: "Báo cáo học tập" }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("link", { name: "Hàng đợi chấm điểm" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Báo cáo" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Chấm bài" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Đánh giá" })).toBeNull();
   });
 
@@ -279,7 +279,7 @@ describe("application shells", () => {
 });
 
 describe("staff routing context", () => {
-  it("keeps Content library active with a section crumb while editing a resource", () => {
+  it("keeps Library active with a section crumb while editing a resource", () => {
     navigationMocks.pathname = "/studio/resources/resource-1";
     render(<Provider><StudioShell permissions={['resource.edit']}><h1>Resource</h1></StudioShell></Provider>);
     expect(document.querySelector('nav a[href="/studio/library"]')).toHaveAttribute("aria-current", "page");

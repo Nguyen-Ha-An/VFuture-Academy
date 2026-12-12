@@ -1,7 +1,7 @@
 import "@/features/admin/ui/admin.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRightIcon, LogInIcon } from "lucide-react";
+import { ArrowUpRightIcon, LogInIcon, UsersRoundIcon } from "lucide-react";
 
 import { CanvasButton as Button } from "@/features/canvas/ui";
 import { SchoolMembersTable } from "@/features/admin/ui/SchoolMembersTable";
@@ -18,6 +18,7 @@ import {
   type MemberStatus,
 } from "@/features/staff-ui/components";
 import { StaffPageHeader } from "@/features/workspace/ui/StaffPageHeader";
+import { StaffQuickStartLink } from "@/features/workspace/ui/StaffQuickStartLink";
 import { cn } from "@/lib/ui-cn";
 
 export type SchoolDetailTab = {
@@ -78,27 +79,37 @@ export type SchoolDetailViewProps = {
   activity?: { title: string; emptyLabel: string; items: ActivityItem[] };
   content?: ReactNode;
   note?: string;
+  teacherManagement?: { href: string; label: string };
 };
 
 /**
  * /admin/branches/[branchId]: header with "Enter school", tab links, the school's KPI row and a
  * paged member table. Presentational: every string and href arrives as a prop.
  */
-export function SchoolDetailView({ school, tabs, tabsLabel, enter, stats, unavailableLabel, members, activity, content, note }: SchoolDetailViewProps) {
+export function SchoolDetailView({ school, tabs, tabsLabel, enter, stats, unavailableLabel, members, activity, content, note, teacherManagement }: SchoolDetailViewProps) {
   return (
     <section className="canvas-page canvas-admin space-y-6">
       <StaffPageHeader
         title={school.name}
         description={school.description}
         actions={
-          enter?.navigation ? <SchoolScopeContinue navigation={enter.navigation} label={enter.label} /> : enter?.action ? <form action={enter.action}>
-            <input type="hidden" name="scope" value={enter.scope} />
-            <input type="hidden" name="destination" value={enter.destination} />
-            <Button type="submit">
-              <LogInIcon aria-hidden="true" />
-              {enter.label}
-            </Button>
-          </form> : undefined
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+            {teacherManagement ? (
+              <Button href={teacherManagement.href} variant="outline">
+                <UsersRoundIcon aria-hidden="true" className="size-4" />
+                {teacherManagement.label}
+              </Button>
+            ) : null}
+            {enter?.navigation ? <SchoolScopeContinue navigation={enter.navigation} label={enter.label} /> : enter?.action ? <form action={enter.action}>
+              <input type="hidden" name="scope" value={enter.scope} />
+              <input type="hidden" name="destination" value={enter.destination} />
+              <Button type="submit">
+                <LogInIcon aria-hidden="true" />
+                {enter.label}
+              </Button>
+            </form> : null}
+            <StaffQuickStartLink />
+          </div>
         }
       />
       <nav aria-label={tabsLabel} className="flex flex-nowrap gap-1 overflow-x-auto border-b border-border">

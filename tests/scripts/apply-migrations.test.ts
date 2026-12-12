@@ -134,6 +134,12 @@ describe('applyMigrations', () => {
       '20261120000700_bound_quiz_rewards.sql',
       '20261128000000_academy_files_pilot.sql',
       '20261128000001_academy_private_assignment_files.sql',
+      '20261128000100_scoped_course_creation.sql',
+      '20261212000100_grading_queue.sql',
+      '20261212000200_assignment_grading.sql',
+      '20261212000300_invitation_reissue.sql',
+      '20261212000400_teacher_summaries.sql',
+      '20261212000500_staff_reports.sql',
     ];
     const files = migrationFiles(migrationsDir);
     const prefixes = files.map((filename) => filename.split('_')[0]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import "@/features/admin/ui/admin.css";
 import {
   useCallback,
@@ -117,6 +118,8 @@ export function RoleManager({
   const roleName = useRoleDisplayName();
   const [confirming, setConfirming] = useState<Draft | null>(null);
   const [error, setError] = useState(false);
+  const tm = useTranslations("staffUi.admin.members");
+  const [saved, setSaved] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [revisionConflict, setRevisionConflict] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -134,12 +137,12 @@ export function RoleManager({
     try {
       const [nextOptions, nextRoles] = await Promise.all([
         responseData<ManagementOptions>(
-          await fetch(urlFor("/api/v1/admin/options"), {
+          await staffFetch(urlFor("/api/v1/admin/options"), {
             signal: controller.signal,
           }),
         ),
         responseData<ManagedRoleDefinition[]>(
-          await fetch(urlFor("/api/v1/admin/roles"), {
+          await staffFetch(urlFor("/api/v1/admin/roles"), {
             signal: controller.signal,
           }),
         ),
@@ -211,6 +214,7 @@ export function RoleManager({
     event.preventDefault();
     if (!draft.name.trim()) return;
     setSaveFailed(false);
+    setSaved(false);
     setConfirming({ ...draft, name: draft.name.trim() });
   }
   async function save(draftToSave: Draft) {
@@ -225,7 +229,7 @@ export function RoleManager({
       grantableBySchool: draftToSave.grantableBySchool,
     };
     try {
-      const response = await fetch(
+      const response = await staffFetch(
           urlFor(
             draftToSave.id
               ? `/api/v1/admin/roles/${encodeURIComponent(draftToSave.id)}`
@@ -255,6 +259,7 @@ export function RoleManager({
           ? current.map((role) => (role.id === saved.id ? saved : role))
           : [...current, saved],
       );
+      setSaved(true);
       setDraft(blankDraft);
       setConfirming(null);
       setSheetOpen(false);
@@ -272,7 +277,7 @@ export function RoleManager({
     setSaveFailed(false);
     try {
       const latestRoles = await responseData<ManagedRoleDefinition[]>(
-        await fetch(urlFor("/api/v1/admin/roles")),
+        await staffFetch(urlFor("/api/v1/admin/roles")),
       );
       const latest = latestRoles.find((role) => role.id === draft.id);
       if (!latest) throw new Error("role_not_found");
@@ -325,6 +330,7 @@ export function RoleManager({
           ) : null
         }
       />
+      {loading || saved ? <RequestStatus>{loading ? t("loading") : tm("roleSaved")}</RequestStatus> : null}
       {error ? <ErrorState onRetry={() => void load()} /> : null}
       <DataCard
         className="canvas-panel"
@@ -407,7 +413,6 @@ export function RoleManager({
           </CanvasResponsive>
         ) : null}
       </DataCard>
-      <RequestStatus>{loading ? t("loading") : ""}</RequestStatus>
 
       <Sheet open={viewing !== null} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         <SheetContent className="w-full sm:max-w-md" closeLabel={tr("close")}>

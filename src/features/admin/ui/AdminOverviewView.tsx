@@ -1,148 +1,76 @@
 import "./admin.css";
-import { useTranslations } from "next-intl";
-import {
-  BookOpenCheck,
-  ClipboardCheck,
-  FileCheck2,
-  GraduationCap,
-  School,
-  UserPlus,
-  Users,
-  UsersRound,
-  type LucideIcon,
-} from "lucide-react";
-import { CanvasButton as Button } from "@/features/canvas/ui";
-import {
-  ActivityFeed,
-  ChartCard,
-  StatCard,
-  StatGrid,
-  type ActivityItem,
-} from "@/features/staff-ui/components/insights";
+import Link from "next/link";
+import { useFormatter, useTranslations } from "next-intl";
+import { ArrowRight } from "lucide-react";
 import { StaffPageHeader } from "@/features/workspace/ui/StaffPageHeader";
-import { SchoolActivityCard } from "./overview/SchoolActivityCard";
-import type {
-  AdminOverviewViewProps,
-  OverviewActivityItem,
-  OverviewKpi,
-  OverviewKpiKey,
-} from "./overview/view-model";
+import { routes } from "@/lib/routes";
 
-export type { AdminOverviewViewProps } from "./overview/view-model";
-
-const KPI_ICONS: Record<OverviewKpiKey, LucideIcon> = {
-  members: Users,
-  activeLearners: UsersRound,
-  pendingGrading: ClipboardCheck,
-  pendingReview: FileCheck2,
-  schools: School,
-  enrollments: GraduationCap,
-  publishedContent: BookOpenCheck,
+export type AdminOverviewViewProps = {
+  eyebrow: string;
+  title: string;
+  // Omitted means no permission. A failed read must never look like an empty queue.
+  invitations?: { id: string; email: string; branchName: string; expiresAt: string }[] | null;
+  courses?: { branchId: string; branchName: string; courseId: string; title: string; href: string }[] | null;
 };
 
-// Summary counts link to permitted work queues before the historical activity.
-// Props are plain data from buildAdminOverviewView(), so a harness can render fixtures.
-export function AdminOverviewView({
-  eyebrow,
-  title,
-  description,
-  inviteHref,
-  kpis,
-  activity,
-  schools,
-  recent,
-  auditHref,
-}: AdminOverviewViewProps) {
+export function AdminOverviewView({ eyebrow, title, invitations, courses }: AdminOverviewViewProps) {
   const t = useTranslations("staffUi.admin.overview");
-  const insights = useTranslations("staffUi.insights");
-
-  const kpiHint = (kpi: OverviewKpi) => {
-    if (kpi.key === "activeLearners") return t("kpi.activeLearnersHint");
-    if (kpi.key === "pendingGrading") return t("kpi.pendingGradingHint");
-    if (kpi.key === "pendingReview") return t("kpi.pendingReviewHint");
-    if (kpi.pendingInvitations === undefined) return undefined;
-    return kpi.pendingInvitations === null
-      ? t("kpi.pendingInvitationsUnavailable")
-      : t("kpi.pendingInvitations", { count: kpi.pendingInvitations });
-  };
-
-  const summaryKpis = kpis;
-
-  const feedItems: ActivityItem[] =
-    recent?.state === "ready" ? recent.items.map((item) => feedItem(item)) : [];
-  function feedItem(item: OverviewActivityItem): ActivityItem {
-    const actor =
-      item.actor.kind === "person"
-        ? { name: item.actor.name, avatarUrl: item.actor.avatarUrl }
-        : { name: t(item.actor.kind === "system" ? "recent.system" : "recent.unknownActor") };
-    return { id: item.id, actor, action: item.action, target: item.target, href: item.href, at: item.at };
-  }
-
-  const totals = activity?.state === "ready"
-    ? activity.days.reduce(
-      (sum, day) => ({ lessons: sum.lessons + day.lessonCompletions, attempts: sum.attempts + day.attempts }),
-      { lessons: 0, attempts: 0 },
-    )
-    : null;
-
-  const hasInsightRow = Boolean(activity || schools);
-
-  return <div className="canvas-page canvas-admin canvas-admin-overview flex flex-col gap-6">
-    <StaffPageHeader
-      eyebrow={eyebrow}
-      title={title}
-      description={description}
-      actions={inviteHref
-        ? <Button href={inviteHref} renderIcon={<UserPlus aria-hidden="true" />}>{t("inviteMember")}</Button>
-        : undefined}
-    />
-
-
-    {summaryKpis.length ? <StatGrid className="admin-metrics">
-      {summaryKpis.map((kpi) => <StatCard
-        key={kpi.key}
-        label={t(`kpi.${kpi.key}`)}
-        value={kpi.value}
-        icon={KPI_ICONS[kpi.key]}
-        href={kpi.href}
-        hint={kpiHint(kpi)}
-        delta={kpi.delta === undefined
-          ? undefined
-          : { value: kpi.delta, label: t("kpi.previousWindow"), goodDirection: "up" }}
-      />)}
-    </StatGrid> : null}
-
-    {hasInsightRow ? <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-3">
-      {activity ? <ChartCard
-        className={schools ? "lg:col-span-2" : "lg:col-span-3"}
-        height={180}
-        kind="area"
-        title={t("activity.title")}
-        description={t("activity.description")}
-        data={activity.state === "ready" ? activity.days : []}
-        categoryKey="day"
-        categoryFormat="day"
-        categoryLabel={t("activity.day")}
-        series={[
-          { key: "lessonCompletions", label: t("activity.lessons"), color: "var(--primary)" },
-          { key: "attempts", label: t("activity.attempts"), color: "var(--muted-foreground)", fill: false },
-        ]}
-        state={activity.state}
-        footer={totals ? t("activity.summary", totals) : undefined}
-      /> : null}
-      {schools ? <SchoolActivityCard
-        className={activity ? undefined : "lg:col-span-3"}
-        state={schools.state}
-        rows={schools.state === "ready" ? schools.rows : undefined}
-      /> : null}
-    </div> : null}
-
-    {recent ? <ActivityFeed
-      title={t("recent.title")}
-      items={feedItems}
-      emptyLabel={recent.state === "unavailable" ? insights("unavailable") : t("recent.empty")}
-      footerHref={auditHref}
-      footerLabel={t("recent.viewAll")}
-    /> : null}
-  </div>;
+  const format = useFormatter();
+  const queues = [
+    {
+      key: "invitations",
+      title: t("invitations"),
+      empty: t("noInvitations"),
+      action: t("manage"),
+      rows: invitations == null ? invitations : invitations.slice(0, 5).map((invitation) => ({
+        id: invitation.id,
+        title: invitation.email,
+        context: t("expires", {
+          school: invitation.branchName,
+          date: format.dateTime(new Date(invitation.expiresAt), { dateStyle: "medium" }),
+        }),
+        href: routes.admin.users({ invitationId: invitation.id }),
+      })),
+    },
+    {
+      key: "courses",
+      title: t("courses"),
+      empty: t("noCourses"),
+      action: t("assign"),
+      rows: courses == null ? courses : courses.slice(0, 5).map((course) => ({
+        id: `${course.branchId}:${course.courseId}`,
+        title: course.title,
+        context: course.branchName,
+        href: course.href,
+      })),
+    },
+  ];
+  return (
+    <div className="canvas-page canvas-admin canvas-admin-overview flex flex-col gap-6">
+      <StaffPageHeader eyebrow={eyebrow} title={title} />
+      {queues.every(({ rows }) => rows === undefined) ? <p>{t("noQueues")}</p> : null}
+      {queues.map(({ key, title, action, rows, empty }) => rows !== undefined && (
+        <section key={key} aria-labelledby={`admin-${key}`}>
+          <h2 id={`admin-${key}`} className="border-b border-border pb-3 text-base font-semibold">{title}</h2>
+          {rows === null ? <p role="alert" className="py-4 text-sm">{t("unavailable")}</p>
+            : !rows.length ? <p className="py-4 text-sm text-muted-foreground">{empty}</p>
+            : <ul className="divide-y divide-border">
+              {rows.map((row) => (
+                <li key={row.id}>
+                  <Link href={row.href} className="group flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 text-sm">
+                    <span className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
+                      <span className="block font-medium">{row.title}</span>
+                      <span className="block text-muted-foreground">{row.context}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 font-medium underline-offset-4 group-hover:underline">
+                      {action}<ArrowRight className="size-4" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>}
+        </section>
+      ))}
+    </div>
+  );
 }

@@ -13,17 +13,16 @@ vi.mock('next/navigation', () => ({ useServerInsertedHTML: () => undefined, useP
 vi.mock('@/features/staff-ui/ui/WorkspaceScopeSwitcher', () => ({ WorkspaceScopeSwitcher: () => <button>Workspace scope</button> }));
 vi.mock('@/features/staff-ui/ui/StaffUserMenu', () => ({ StaffUserMenu: () => <button>Account</button> }));
 vi.mock('@/features/staff-ui/ui/StaffCommandMenu', () => ({ StaffCommandMenu: () => <button>Search</button> }));
-vi.mock('@/features/staff-ui/ui/AttentionPopover', () => ({ AttentionPopover: () => null }));
 vi.mock('@/features/staff-ui/ui/StaffThemeMenu', () => ({ StaffThemeMenu: () => null }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('keeps fresh desktop focus on body and the skip link first, without resetting content when the sidebar toggles', async () => {
+it('keeps fresh desktop focus on body and the skip link first, without resetting content on resize', async () => {
   window.innerWidth = 1440;
   const listeners = new Set<() => void>();
   vi.stubGlobal('matchMedia', (query: string) => ({ get matches() { return query.includes('max-width') && window.innerWidth <= (query.includes('1023') ? 1023 : 767); }, addEventListener: (_event: string, listener: () => void) => listeners.add(listener), removeEventListener: (_event: string, listener: () => void) => listeners.delete(listener) }));
   function Content() { const [draft, setDraft] = useState(''); return <><h1>Studio</h1><input aria-label="Draft" value={draft} onChange={event => setDraft(event.target.value)} /></>; }
-  render(<NextIntlClientProvider locale="en" messages={staffUiTestMessages(en, 'en')}><StaffWorkspaceShell workspace="studio" chrome={{ theme: 'light', sidebarOpen: true, identity: { name: 'Author', email: 'author@example.test', avatarUrl: null, initials: 'A' } }} permissions={[]} entries={{ studio: '/studio', grading: null, admin: null }}><Content /></StaffWorkspaceShell></NextIntlClientProvider>);
+  render(<NextIntlClientProvider locale="en" messages={staffUiTestMessages(en, 'en')}><StaffWorkspaceShell workspace="studio" chrome={{ theme: 'light', identity: { name: 'Author', email: 'author@example.test', avatarUrl: null, initials: 'A' } }} permissions={[]} entries={{ studio: '/studio', grading: null, admin: null }}><Content /></StaffWorkspaceShell></NextIntlClientProvider>);
   await act(() => new Promise(resolve => setTimeout(resolve, 1250)));
   expect(document.activeElement).toBe(document.body);
   const user = userEvent.setup();
@@ -31,9 +30,7 @@ it('keeps fresh desktop focus on body and the skip link first, without resetting
   expect(screen.getByRole('link', { name: en.common.skipToContent })).toHaveFocus();
   const draft = screen.getByRole('textbox', { name: 'Draft' });
   await user.type(draft, 'Unsaved content');
-  const toggle = screen.getByRole('button', { name: 'Toggle sidebar' });
-  await user.click(toggle);
-  await user.click(toggle);
+  expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).toBeNull();
   expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
   expect(draft).toHaveValue('Unsaved content');
   act(() => { window.innerWidth = 390; listeners.forEach(listener => listener()); });

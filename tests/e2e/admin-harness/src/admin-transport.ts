@@ -54,7 +54,7 @@ export function createAdminTransport({ members, roles, getScope, getPermissions,
   let revisionConflict = stored?.revisionConflict ?? scenario === 'revision-conflict';
   let conflictOccurred = stored?.conflictOccurred ?? false;
   const invitations: ManagedInvitation[] = stored?.invitations ?? (scenario === 'empty' ? [] : [
-    { id: '00000000-0000-4000-8000-000000000301', email: 'thao.nguyen@example.test', branchId: 'ans', roleId: 'teacher', status: 'pending', createdAt: '2026-09-20T08:00:00Z', expiresAt: '2026-09-27T08:00:00Z' },
+    { id: '00000000-0000-4000-8000-000000000301', email: 'thao.nguyen@example.test', branchId: 'ans', roleId: 'teacher', status: 'pending', createdAt: '2026-09-20T08:00:00Z', expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
     { id: '00000000-0000-4000-8000-000000000302', email: 'quang.le@example.test', branchId: 'ans', roleId: null, status: 'expired', createdAt: '2026-09-01T08:00:00Z', expiresAt: '2026-09-08T08:00:00Z' },
   ]);
   const allowed = (permission: Permission) => getPermissions().includes(permission) && scenario !== 'read-only';
@@ -193,16 +193,22 @@ export function createAdminTransport({ members, roles, getScope, getPermissions,
     }
     if (url.pathname.includes('/invitations')) {
       if (!allowed('membership.manage')) return failure(403, 'FORBIDDEN', 'Invitation management is not permitted.');
-      if (method === 'GET') return ok(invitations.filter((invitation) => scope.kind === 'central' || invitation.branchId === scope.branchId));
-      if (url.pathname.endsWith('/revoke')) {
-        const invitation = invitations.find((entry) => url.pathname.includes(entry.id));
-        if (!invitation) return failure(404, 'NOT_FOUND', 'This invitation no longer exists.');
-        invitation.status = 'revoked'; return ok({ revoked: true });
+      const scopedInvitations = invitations.filter((row) => scope.kind === 'central' || row.branchId === scope.branchId);
+      const target = url.searchParams.get('invitationId');
+      if (method === 'GET') return ok(scopedInvitations.filter((row) => !target || row.id === target));
+      const original = scopedInvitations.find((entry) => url.pathname.split('/')[5] === entry.id);
+      const replace = url.pathname.endsWith('/reissue');
+      if (replace || url.pathname.endsWith('/revoke')) {
+        if (!original) return failure(404, 'NOT_FOUND', 'This invitation no longer exists.');
+        if (original.status === 'accepted' || original.status === 'revoked') return failure(409, 'REVISION_CONFLICT', 'Invitation changed.');
+        if (!replace) { original.status = 'revoked'; return ok({ revoked: true }); }
       }
-      const parsed = InvitationSchema.safeParse(body);
+      const parsed = InvitationSchema.safeParse(replace && original
+        ? { email: original.email, branchId: original.branchId, roleId: original.roleId } : body);
       if (!parsed.success) return failure(400, 'INVALID_INVITATION', 'The invitation is invalid.');
       if (scope.kind === 'branch' && parsed.data.branchId !== scope.branchId) return failure(403, 'FORBIDDEN', 'This school is outside the active scope.');
       const invitation: ManagedInvitation = { ...parsed.data, id: `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}`, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString() };
+      if (replace && original) original.status = 'revoked';
       invitations.unshift(invitation); return ok({ ...invitation, inviteUrl: `${location.origin}/invite/local-fixture-${nextId}` }, 201);
     }
     const userId = url.pathname.split('/')[5];

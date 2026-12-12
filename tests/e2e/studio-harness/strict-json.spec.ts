@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './workspace-tools';
 import { expect, test, type Page } from '@playwright/test';
 
 import { compileCourse } from '../../../src/content-engine/compile';
@@ -64,13 +65,11 @@ async function mockApi(page: Page) {
 }
 
 async function open(page: Page, query = '') {
-  // These contracts intentionally exercise the manual JSON editor.
-  await page.addInitScript(() => localStorage.setItem('academy.canvas.editor-mode', 'json'));
-
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(String(error)));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto(`/studio/courses/minimal${query}`);
+  await openWorkspaceJson(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'true');
   return errors;
@@ -185,6 +184,7 @@ test.describe('local recovery in the browser', () => {
     expect(stored.accountId).toBe('browser-author');
 
     await page.reload();
+    await openWorkspaceJson(page);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     // The server draft loaded; the stored text is only offered.
@@ -264,6 +264,8 @@ test.describe('an item whose id is literally `manifest`', () => {
   test('is a different document from the course, on screen and on the wire', async ({ page }) => {
     const api = await mockApi(page);
     const errors = await open(page, '?itemnamedmanifest=1&lang=en');
+    await expect(page.locator('#studio-preview')).toContainText('Course overview');
+    expect(api.previews.at(-1)?.selectedRef).toEqual({ kind: 'course' });
 
     await page.getByRole('button', { name: /Item named manifest/ }).click();
 
@@ -278,7 +280,8 @@ test.describe('an item whose id is literally `manifest`', () => {
     expect(body).toContain('"kind": "lesson"');
 
     await page.getByRole('button', { name: 'Course settings' }).click();
-    await expect.poll(() => api.previews.at(-1)?.selectedRef, { timeout: 20_000 }).toEqual({ kind: 'course' });
+    // Returning to the unchanged course reuses its cached preview.
+    await expect(page.locator('#studio-preview')).toContainText('Course overview');
     expect(await editorText(page)).toContain('"kind": "course"');
     expect(errors).toEqual([]);
   });

@@ -29,7 +29,7 @@ export type PublishCheckDefinition =
 
 export const PUBLISH_CHECKS = [
   { key: 'outcomesReviewed', kind: 'diagnostics', codes: ['W_NO_OBJECTIVES'] },
-  { key: 'answerKeysVerified', kind: 'diagnostics', codes: [], codePrefix: 'E_ANSWER_' },
+  { key: 'answerKeysVerified', kind: 'diagnostics', codes: ['E_ASSIGNMENT_RUBRIC', 'E_ASSIGNMENT_LABEL', 'E_ASSIGNMENT_LEVEL', 'E_ASSIGNMENT_PASS_POINTS'], codePrefix: 'E_ANSWER_' },
   { key: 'accessibilityReviewed', kind: 'diagnostics', codes: ['W_NO_ALT_TEXT'] },
   { key: 'linksValid', kind: 'diagnostics', codes: ['E_REF_UNRESOLVED'] },
   { key: 'warningsAcknowledged', kind: 'warnings' },

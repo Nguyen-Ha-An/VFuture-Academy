@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -155,7 +156,7 @@ export function OpportunityEditor({
       const value = OpportunityFormSchema.parse(JSON.parse(snapshot));
       const creating = persistedId === null;
       const row = await contentSaveData<Record<string, unknown>>(
-        await fetch(
+        await staffFetch(
           creating
             ? "/api/v1/studio/opportunities"
             : `/api/v1/studio/opportunities/${encodeURIComponent(persistedId)}`,
@@ -185,7 +186,7 @@ export function OpportunityEditor({
     reconcile: async (snapshot, signal) => {
       const value = OpportunityFormSchema.parse(JSON.parse(snapshot));
       const row = await contentSaveData<Record<string, unknown>>(
-        await fetch(
+        await staffFetch(
           `/api/v1/studio/opportunities/${encodeURIComponent(value.id)}`,
           { signal, cache: "no-store" },
         ),

@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ export function MediaDeleteButton({ assetId, filename, onDeleted, disabled = fal
     running.current = true;
     setBusy(true); setError(null);
     try {
-      const response = await fetch(url ?? `/api/v1/studio/media/${encodeURIComponent(assetId)}`, { method: 'DELETE', signal: AbortSignal.timeout(120_000) });
+      const response = await staffFetch(url ?? `/api/v1/studio/media/${encodeURIComponent(assetId)}`, { method: 'DELETE', signal: AbortSignal.timeout(120_000) });
       const body = await response.json() as { data?: { id?: string; deleted?: boolean }; error?: { message?: string } };
       if (!response.ok || body.data?.id !== assetId || body.data.deleted !== true) throw new Error(body.error?.message ?? t.failed);
       setOpen(false); onDeleted();

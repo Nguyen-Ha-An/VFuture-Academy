@@ -4,7 +4,7 @@
  */
 
 /* Course workspace, ported from StaffShell's .staff-course-editor: on wide screens the inset is
-   exactly one viewport tall, the 56px banner keeps its height and the editor fills the rest. */
+   exactly one viewport tall, the workspace banner keeps its height and the editor fills the rest. */
 @media (min-width: 1280px) {
   .vf-staff .vf-staff-course-editor {
     height: 100svh;
@@ -104,11 +104,83 @@
 :root:has(.vf-staff) body .vf-staff-preview-island .hover\:text-red-700:hover { color: revert-layer; }
 
 /* The h1 takes focus programmatically on route change (and is the skip link's reading start);
-   it is not a control, so no focus ring. The sticky 57px banner must not cover it either. */
-.vf-staff main h1[tabindex="-1"] { scroll-margin-top: 57px; }
+   it is not a control, so no focus ring. The sticky banner must not cover it either. */
+.vf-staff :is(main, main h1[tabindex="-1"]) { scroll-margin-top: 6rem; }
 .vf-staff main h1[tabindex="-1"]:focus { outline: none; }
 
 /* No shadows in staff: the classic Input/Textarea/Button still carry `shadow-sm` until their page
    PRs move them to the canonical primitives. Only the shadow layer is cleared, so focus rings
    (also box-shadow) keep working; the learner preview island keeps the learner look. */
 .vf-staff :is(button, input, select, textarea).shadow-sm:not(.vf-staff-preview-island *) { --tw-shadow: 0 0 #0000; }
+
+.vf-staff .staff-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  padding-inline: 1.5rem;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.vf-staff .staff-destinations {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-inline-end: auto;
+}
+.vf-staff .staff-destinations :is(a, button) {
+  display: flex;
+  align-items: center;
+  padding-inline: 0.75rem;
+  gap: 0.25rem;
+  min-height: 3.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.vf-staff .staff-destinations :is(a, button):hover,
+.vf-staff .staff-more button[aria-expanded="true"] { color: var(--foreground); background: var(--accent); }
+.vf-staff .staff-destinations :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.vf-staff .staff-destinations :is(a[aria-current], button[data-active]) {
+  color: var(--primary);
+  font-weight: 650;
+  box-shadow: inset 0 -3px var(--primary);
+}
+.vf-staff .staff-more { position: relative; flex: none; }
+.vf-staff .staff-more > div {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: 0;
+  width: min(15rem, 90vw);
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--popover);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+}
+.vf-staff .staff-more a { min-height: 2.75rem; color: var(--popover-foreground); border-radius: 0.25rem; }
+.vf-staff .staff-more a[aria-current] { background: var(--accent); box-shadow: none; }
+.vf-staff .staff-school { width: clamp(11rem, 18vw, 17rem); min-width: 0; padding-block: 0.375rem; }
+.vf-staff .staff-trail { order: 3; flex-basis: 100%; padding-block: 0.375rem 0.5rem; }
+
+@media (max-width: 1023px) {
+  .vf-staff .staff-banner { gap: 0 0.5rem; padding-inline: 0.75rem; }
+  .vf-staff .staff-school { flex: 1; }
+  .vf-staff .staff-destinations { order: 2; flex-basis: 100%; gap: 0; }
+  .vf-staff .staff-destinations :is(a, button) { min-height: 2.75rem; padding-inline: 0.5rem; }
+  .vf-staff .staff-more { margin-inline-start: auto; }
+  .vf-staff .staff-more > div { left: auto; right: 0; }
+  .vf-staff :is(main, main h1[tabindex="-1"]) { scroll-margin-top: 9rem; }
+}
+@media (max-height: 500px) {
+  .vf-staff .staff-banner { position: relative; }
+}

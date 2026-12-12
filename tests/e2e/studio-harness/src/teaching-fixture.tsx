@@ -33,7 +33,11 @@ export function TeachingFixture({ kind, locale }: { kind: 'announcements' | 'sch
         return body({ announcements: announcement ? [announcement] : [] });
       }
       if (url.includes('/teaching/schedules')) {
-        if (init?.method === 'PUT') { dueAt = JSON.parse(String(init.body)).dueAt; return body({}); }
+        if (init?.method === 'PUT') {
+          const update = JSON.parse(String(init.body));
+          dueAt = update.dueAt;
+          return body({ schedule: { ...update, updatedAt: new Date().toISOString() } });
+        }
         const assignments = [{ itemId: 'exercise', blockId: null, title: locale === 'vi' ? 'Bài tập' : 'Exercise' }, ...(scenario === 'busy' ? [{ itemId: 'second', blockId: null, title: locale === 'vi' ? 'Dự án nhóm và phân tích dữ liệu' : 'Group project and data analysis' }] : [])];
         const schedules = [...(dueAt ? [{ itemId: 'exercise', blockId: null, dueAt }] : []), ...(scenario === 'busy' ? [{ itemId: 'second', blockId: null, dueAt: '2026-11-12T07:00:00.000Z' }] : [])];
         return body({ assignments, schedules });

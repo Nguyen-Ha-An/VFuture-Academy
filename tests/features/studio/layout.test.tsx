@@ -49,7 +49,7 @@ function Provider({ children }: { children: React.ReactNode }) {
 describe('Studio layout gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.readStaffChrome.mockResolvedValue({ theme: 'system', sidebarOpen: true, identity: { name: 'Editor', email: 'editor@example.test', avatarUrl: null, initials: 'ED' } });
+    mocks.readStaffChrome.mockResolvedValue({ theme: 'system', identity: { name: 'Editor', email: 'editor@example.test', avatarUrl: null, initials: 'ED' } });
     mocks.studioPageContext.mockResolvedValue({
       actor: { userId: 'editor-1', roles: [] },
       workspace: 'studio', scope: { kind: 'central' }, options: [], branches: [], permissions: ['course.read'],
@@ -81,7 +81,7 @@ describe('Studio layout gate', () => {
 
     expect(screen.getAllByRole('navigation', { name: 'Studio navigation' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Courses' })[0]).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Question Bank' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Question bank' })).not.toBeInTheDocument();
     expect(screen.getByText('Protected')).toBeInTheDocument();
   });
 
@@ -93,7 +93,7 @@ describe('Studio layout gate', () => {
 
     render(<Provider>{await StudioLayout({ children: <p>Protected</p> })}</Provider>);
 
-    expect(screen.getAllByRole('link', { name: 'Content library' })[0]).toHaveAttribute('href', '/studio/library');
+    expect(screen.getAllByRole('link', { name: 'Library' })[0]).toHaveAttribute('href', '/studio/library');
     const global = screen.getByRole('navigation', { name: 'Global navigation' });
     expect(within(global).getByRole('link', { name: 'Teaching' })).toHaveAttribute('href', '/grading');
     expect(within(global).getByRole('link', { name: 'Studio' })).toHaveAttribute('href', '/studio');
@@ -110,9 +110,9 @@ describe('Studio layout gate', () => {
 
     render(<Provider><StudioShell permissions={contentPermissions}><p>Protected</p></StudioShell></Provider>);
 
-    expect(screen.getAllByRole('link', { name: 'Content library' })[0]).toHaveAttribute('href', '/studio/library');
-    expect(screen.queryByRole('link', { name: 'Grading queue' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Library' })[0]).toHaveAttribute('href', '/studio/library');
+    expect(screen.queryByRole('link', { name: 'Grading' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Assessments' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Learning reports' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument();
   });
 });

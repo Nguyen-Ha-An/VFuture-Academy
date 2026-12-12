@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,7 @@ vi.mock('@/features/studio/ui/PreviewPane', () => ({ PreviewPane: () => null }))
 vi.mock('@/features/studio/ui/ImportDialog', () => ({ ImportDialog: () => null }));
 vi.mock('@/features/studio/ui/VersionsDrawer', () => ({ VersionsDrawer: () => null }));
 
+import { renderJsonWorkspace } from './workspace-test-tools';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
 const messages = staffUiTestMessages(enMessages, 'en');
@@ -40,12 +41,10 @@ const ownership = (tabId = 'tab-a', priorTabId: string | null = null): TabOwners
 
 let storage: RecoveryStorage;
 beforeEach(() => { storage = memoryRecoveryStorage(); });
-// These contracts exercise manual JSON editing; the Canvas default is visual.
-beforeEach(() => { window.localStorage.setItem('academy.canvas.editor-mode', 'json'); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function open(overrides: Partial<Parameters<typeof Workspace>[0]> = {}) {
-  return render(<NextIntlClientProvider locale="en" messages={messages}>
+  return renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}>
     <Workspace
       initialDraft={draft}
       initialReport={report}
@@ -262,7 +261,7 @@ describe('clearing recovery', () => {
 describe('storage failures stay visible and never block editing', () => {
   it('reports a quota failure and keeps the editor usable', async () => {
     const failing: RecoveryStorage = { ...memoryRecoveryStorage(), write: () => Promise.reject(new Error('QuotaExceededError')) };
-    render(<NextIntlClientProvider locale="en" messages={messages}>
+    renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}>
       <Workspace initialDraft={draft} initialReport={report} accountId={scope.accountId} scopeKey={scope.scopeKey}
         recoveryStorage={failing} recoveryClaim={() => Promise.resolve(ownership())} recoveryDebounceMs={5} workflowEnabled={false} />
     </NextIntlClientProvider>);
@@ -278,7 +277,7 @@ describe('storage failures stay visible and never block editing', () => {
 
   it('reports an unavailable store on open', async () => {
     const failing: RecoveryStorage = { ...memoryRecoveryStorage(), read: () => Promise.reject(new Error('no indexedDB')), list: () => Promise.reject(new Error('no indexedDB')) };
-    render(<NextIntlClientProvider locale="en" messages={messages}>
+    renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}>
       <Workspace initialDraft={draft} initialReport={report} accountId={scope.accountId} scopeKey={scope.scopeKey}
         recoveryStorage={failing} recoveryClaim={() => Promise.resolve(ownership())} workflowEnabled={false} />
     </NextIntlClientProvider>);

@@ -7,7 +7,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { breadcrumbTrail, isNavigationItemActive } from '@/components/ShellPrimitives';
 import { navIcons } from '@/features/staff-ui/nav-icons';
-import { staffNavigation } from '@/features/staff-ui/navigation';
+import { staffNavigation, staffDestinations } from '@/features/staff-ui/navigation';
 import type { StaffChrome } from '@/features/staff-ui/types';
 import { StaffWorkspaceShell } from '@/features/staff-ui/ui/StaffWorkspaceShell';
 import { StaffPageHeader } from '@/features/workspace/ui/StaffPageHeader';
@@ -32,16 +32,13 @@ vi.mock('@/features/canvas/ui/AccountTray', async (importOriginal) => ({
   AccountTray: ({ identity, theme }: { identity: { name: string }; theme: string }) => <div data-testid="account-tray" data-theme={theme}>{identity.name}</div>,
 }));
 vi.mock('@/features/staff-ui/ui/StaffCommandMenu', () => ({ StaffCommandMenu: () => <button type="button">Search</button> }));
-vi.mock('@/features/staff-ui/ui/AttentionPopover', () => ({ AttentionPopover: () => null }));
 vi.mock('@/features/staff-ui/ui/StaffThemeMenu', () => ({ StaffThemeMenu: ({ theme }: { theme: string }) => <span data-testid="theme-menu">{theme}</span> }));
 
 const messages = staffUiTestMessages(en, 'en');
-const TOGGLE = (messages.staffUi.shell as { core: { toggleSidebar: string } }).core.toggleSidebar;
 const ALL = PERMISSIONS as readonly Permission[];
 const entries: WorkspaceEntries = { studio: '/studio', grading: '/grading', admin: '/admin' };
 const chrome = (overrides: Partial<StaffChrome> = {}): StaffChrome => ({
   theme: 'system',
-  sidebarOpen: true,
   identity: { name: 'Nguyễn Thị Minh Khai', email: 'khai@example.com', avatarUrl: null, initials: 'NK' },
   ...overrides,
 });
@@ -57,13 +54,6 @@ function view(workspace: StaffWorkspace, { permissions = ALL, pathname, shellChr
       </StaffWorkspaceShell>
     </NextIntlClientProvider>,
   );
-}
-
-/** The top-bar trigger (the edge rail carries the same name but stays out of the tab order). */
-function sidebarTrigger(name: string) {
-  const trigger = screen.getAllByRole('button', { name }).find((element) => element.dataset.sidebar === 'trigger');
-  if (!trigger) throw new Error(`No sidebar trigger named ${name}`);
-  return trigger;
 }
 
 function clearSidebarCookie() {
@@ -136,7 +126,7 @@ describe('staff navigation model', () => {
   it('lists labelled child sections for the command menu', () => {
     const model = staffNavigation('studio', ALL, '/studio', { item: (key) => labels.studio[key], navigation: 'nav' });
     const library = model.groups[0].items.find((item) => item.key === 'library');
-    expect(library?.sections?.map((section) => section.label)).toEqual([en.studioNav.resources, en.studioNav.opportunities, en.studioNav.projects, en.studioNav.media]);
+    expect(library?.sections?.map((section) => section.label)).toEqual([en.studioNav.resources, en.studioNav.opportunities, en.studioNav.projects]);
   });
 
   it('has an icon for every nav key and child section', () => {
@@ -165,7 +155,8 @@ describe('StaffWorkspaceShell', () => {
     const banners = screen.getAllByRole('banner').filter((element) => !element.closest('main'));
     expect(banners).toHaveLength(1);
     const banner = banners[0];
-    expect(banner).toHaveClass('h-14');
+    expect(banner).toHaveClass('staff-banner');
+    expect(within(banner).queryByRole('button', { name: /needs attention/i })).toBeNull();
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('id', 'studio-main');
     expect(main).toHaveAttribute('tabindex', '-1');
@@ -178,16 +169,16 @@ describe('StaffWorkspaceShell', () => {
       .toHaveAttribute('aria-controls', 'academy-account-tray');
   });
 
-  it('server-renders the saved rail state and theme so the first paint matches', () => {
+  it('server-renders the contextual links and theme on first paint', () => {
     nav.pathname = '/admin/users';
     const html = renderToString(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <StaffWorkspaceShell workspace="admin" chrome={chrome({ theme: 'light', sidebarOpen: false })} permissions={[...ALL]} entries={entries}>x</StaffWorkspaceShell>
+        <StaffWorkspaceShell workspace="admin" chrome={chrome({ theme: 'light' })} permissions={[...ALL]} entries={entries}>x</StaffWorkspaceShell>
       </NextIntlClientProvider>,
     );
     const root = new DOMParser().parseFromString(html, 'text/html').querySelector('.vf-staff');
     expect(root?.getAttribute('data-theme')).toBe('light');
-    expect(root?.getAttribute('data-state')).toBe('collapsed');
+    expect(root?.querySelector('.staff-destinations a[aria-current]')?.textContent).toBe(en.adminNav.users);
   });
 
   it('leaves data-theme off for the system theme', () => {
@@ -199,8 +190,9 @@ describe('StaffWorkspaceShell', () => {
     view(workspace, { pathname });
     const global = screen.getByRole('navigation', { name: 'Global navigation' });
     expect(within(global).getAllByRole('link').filter(link => link.getAttribute('aria-current') === 'page')).toHaveLength(1);
-    if (!screen.queryByRole('navigation', { name: navName[workspace] })) fireEvent.click(sidebarTrigger(TOGGLE));
     const navigation = screen.getByRole('navigation', { name: navName[workspace] });
+    const more = navigation.querySelector<HTMLElement>('button[data-active]');
+    if (more) fireEvent.click(more);
     const current = within(navigation).getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page');
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveAccessibleName(labels[workspace][legacyActive(workspace, pathname)[0]]);
@@ -243,57 +235,48 @@ describe('StaffWorkspaceShell', () => {
     expect(crumbs.textContent).not.toContain('00000000');
   });
 
-  it('persists desktop toggles to the sidebar_state cookie', async () => {
-    const user = userEvent.setup();
-    const { container } = view('studio', { pathname: '/studio' });
-    const trigger = sidebarTrigger(TOGGLE);
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await user.click(trigger);
-    expect(document.cookie).toContain('sidebar_state=false');
-    expect(container.querySelector('.vf-staff')).toHaveAttribute('data-state', 'collapsed');
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await user.click(trigger);
-    expect(document.cookie).toContain('sidebar_state=true');
+  it.each([
+    ['studio', ['home', 'courses', 'library', 'reviews'], ['questionBank', 'media', 'mcp']],
+    ['grading', ['home', 'queue', 'assessments', 'schedule', 'announcements'], ['reports']],
+    ['admin', ['overview', 'users', 'branches', 'roles'], ['audit', 'enrollmentMigration', 'mcp']],
+  ] as const)('orders %s links independently of landing priority', (workspace, primary, more) => {
+    const model = staffNavigation(workspace, ALL, '/' + workspace, { item: key => key, navigation: 'nav' });
+    const links = staffDestinations(workspace, model, false);
+    expect(links.primary.map(item => item.key)).toEqual(primary);
+    expect(links.more.map(item => item.key)).toEqual(more);
+    expect([...links.primary, ...links.more]).toHaveLength(workspaceNavigationFor(workspace, ALL).length);
   });
 
-  it('retains accessible contextual links when the closed navigation is opened', () => {
-    const { container } = view('studio', { pathname: '/studio/courses', shellChrome: chrome({ sidebarOpen: false }) });
-    expect(container.querySelector('.vf-staff')).toHaveAttribute('data-state', 'collapsed');
-    fireEvent.click(sidebarTrigger(TOGGLE));
-    const navigation = screen.getByRole('navigation', { name: en.common.studioNavigation });
-    for (const key of ['home', 'courses', 'library', 'questionBank', 'reviews', 'mcp']) {
-      expect(within(navigation).getByRole('link', { name: labels.studio[key] })).toBeInTheDocument();
-    }
+  it('discloses only authorized links and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    const { container } = view('studio', { pathname: '/studio/courses', permissions: ['course.read'] });
+    expect(container.querySelector('.canvas-context-navigation')).toBeNull();
+    expect(container.querySelector('[data-sidebar="trigger"]')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: en.common.breadcrumbs })).toBeNull();
+    const nav = screen.getByRole('navigation', { name: en.common.studioNavigation });
+    const more = within(nav).getByRole('button', { name: en.common.more });
+    more.focus();
+    await user.keyboard('{Enter}{Tab}');
+    expect(within(nav).getByRole('link', { name: en.studioNav.mcp })).toHaveFocus();
+    expect(within(nav).queryByRole('link', { name: en.studioNav.media })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: en.studioNav.questionBank })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(more).toHaveFocus();
+    expect(more).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('forces the rail collapsed in the course editor without writing the cookie; the trail ends with the course title', async () => {
-    const user = userEvent.setup();
+  it('omits More when there are no secondary destinations', () => {
+    view('grading', { pathname: '/grading/queue', permissions: ['submission.grade'] });
+    expect(screen.queryByRole('button', { name: en.common.more })).toBeNull();
+  });
+
+  it('fills the editor and ends the nested trail with the course title', () => {
     const { container } = view('studio', { pathname: '/studio/courses/course-1', title: 'Khóa học tối giản' });
-    const sidebar = () => container.querySelector('.vf-staff');
-    expect(sidebar()).toHaveAttribute('data-state', 'collapsed');
     const crumbs = screen.getByRole('navigation', { name: en.common.breadcrumbs });
     expect(within(crumbs).getByRole('link', { name: en.studioNav.courses })).toHaveAttribute('href', '/studio/courses');
     expect(within(crumbs).getByText('Khóa học tối giản')).toHaveAttribute('aria-current', 'page');
     expect(crumbs.textContent).not.toContain('course-1');
     expect(container.querySelector('.vf-staff-course-editor')).not.toBeNull();
-    await user.click(sidebarTrigger(TOGGLE));
-    expect(sidebar()).toHaveAttribute('data-state', 'expanded');
-    expect(document.cookie).not.toContain('sidebar_state');
-  });
-
-  it('restores the saved rail state when leaving the editor', () => {
-    const shellChrome = chrome();
-    const { container, rerender } = view('studio', { pathname: '/studio/courses/course-1/notebooks/item-1', shellChrome });
-    expect(container.querySelector('.vf-staff')).toHaveAttribute('data-state', 'collapsed');
-    expect(container.querySelector('.vf-staff-course-editor')).toBeNull();
-    nav.pathname = '/studio/courses';
-    rerender(
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <StaffWorkspaceShell workspace="studio" chrome={shellChrome} permissions={[...ALL]} entries={entries}><StaffPageHeader title="Courses" /></StaffWorkspaceShell>
-      </NextIntlClientProvider>,
-    );
-    expect(container.querySelector('.vf-staff')).toHaveAttribute('data-state', 'expanded');
-    expect(screen.getByRole('navigation', { name: en.common.breadcrumbs })).toBeInTheDocument();
     expect(document.cookie).not.toContain('sidebar_state');
   });
 
@@ -311,7 +294,7 @@ describe('StaffWorkspaceShell', () => {
       const drawer = screen.getByRole('dialog', { name: en.common.gradingNavigation });
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(within(drawer).getByRole('link', { name: en.gradingNav.queue })).toHaveAttribute('aria-current', 'page');
-      expect(within(drawer).getByTestId('switcher')).toBeInTheDocument();
+      expect(within(drawer).queryByTestId('switcher')).toBeNull();
       expect(within(drawer).getByRole('button', { name: en.common.close })).toBeInTheDocument();
       await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
       // InstUI 11.7 FocusRegion listens to keyup's legacy keyCode, which jsdom's userEvent omits.

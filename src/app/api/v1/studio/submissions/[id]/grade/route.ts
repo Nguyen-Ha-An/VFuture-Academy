@@ -17,5 +17,5 @@ export const POST = withHandler(async (request, context) => {
     : await requireSubmissionGrader();
   const submissionId = IdSchema.parse((await (context as RouteContext).params).id);
   const input = await parseBody(GradeSubmissionSchema, request);
-  return grade(actor, submissionId, input);
+  return grade(actor, submissionId, input, branchId);
 });

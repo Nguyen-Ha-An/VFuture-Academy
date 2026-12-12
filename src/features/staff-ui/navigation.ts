@@ -108,3 +108,22 @@ export function useStaffNavigation(workspace: StaffWorkspace, permissions: reado
     [workspace, permissions, pathname, t, label],
   );
 }
+
+// Display order is independent of admission and landing-page priority.
+const DESTINATIONS = {
+  studio: { primary: ['home', 'courses', 'library', 'reviews'], more: ['questionBank', 'media', 'mcp'] },
+  grading: { primary: ['home', 'queue', 'assessments', 'schedule', 'announcements'], more: ['reports'] },
+  admin: { primary: ['overview', 'users', 'branches', 'roles'], more: ['audit', 'enrollmentMigration', 'mcp'] },
+};
+
+export function staffDestinations(workspace: StaffWorkspace, navigation: StaffNavigation, mobile: boolean) {
+  const available = new Map(navigation.groups.flatMap(group => group.items).map(item => [item.key, item]));
+  const order = DESTINATIONS[workspace];
+  const primary = order.primary.flatMap(key => available.get(key) ?? []);
+  const more = order.more.flatMap(key => available.get(key) ?? []);
+  if (!mobile || primary.length <= 2) return { primary, more };
+
+  // On phones, keep Home and the current primary section in view.
+  const visible = [primary[0], primary.slice(1).find(item => item.active) ?? primary[1]];
+  return { primary: visible, more: [...primary.filter(item => !visible.includes(item)), ...more] };
+}

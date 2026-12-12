@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useRef, useState, type SyntheticEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -31,7 +32,7 @@ function useSchoolNavigation(navigation: SchoolNavigation) {
         return;
       }
       const query = new URLSearchParams({ actorId: navigation.actorId, scope: scopeKey(navigation.activeScope) });
-      const response = await fetch(`/api/v1/${navigation.workspace}/scope?${query}`, {
+      const response = await staffFetch(`/api/v1/${navigation.workspace}/scope?${query}`, {
         method: 'POST',
         signal: AbortSignal.timeout(15_000),
         headers: {

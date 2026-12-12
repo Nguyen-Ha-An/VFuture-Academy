@@ -52,7 +52,12 @@ function createDatabase() {
       { id: 'enrollment-a', course_version_id: 'version-a', status: 'active', branch_id: 'branch-a', branch_scope_known: true },
       { id: 'enrollment-b', course_version_id: 'version-b', status: 'active', branch_id: 'branch-b', branch_scope_known: true },
     ],
+    exam_attempts: [
+      { id: 'past', course_version_id: 'version-old', status: 'graded', branch_id: 'branch-a', branch_scope_known: true },
+      { id: 'other', course_version_id: 'version-b', status: 'graded', branch_id: 'branch-b', branch_scope_known: true },
+    ],
     course_versions: [
+      { id: 'version-old', course_id: 'course-a', version: 0 },
       { id: 'version-a', course_id: 'course-a', version: 1 },
       { id: 'version-b', course_id: 'course-b', version: 1 },
     ],
@@ -144,7 +149,7 @@ describe('instructor grading page authorization', () => {
   it('returns the grading queue 403 page before creating a service client for a contributor', async () => {
     mocks.actor = { userId: 'contributor-1', roles: [{ role: 'contributor', branchId: null }] };
 
-    await expect(GradingQueuePage()).rejects.toThrow('NEXT_FORBIDDEN');
+    await expect(GradingQueuePage({})).rejects.toThrow('NEXT_FORBIDDEN');
     expect(mocks.supabaseService).not.toHaveBeenCalled();
   });
 
@@ -158,7 +163,12 @@ describe('instructor grading page authorization', () => {
   it('loads only the active school for a multi-school branch lead in bounded pages', async () => {
     mocks.actor = { userId: 'lead-1', roles: [{ role: 'branch_lead', branchId: 'branch-a' }, { role: 'branch_lead', branchId: 'branch-b' }] };
 
-    const page = await GradingQueuePage() as ReactElement<{
+    const queue = await GradingQueuePage({ searchParams: Promise.resolve({ kind: 'exam', status: 'pending' }) });
+    expect(queue.props).toMatchObject({ actorId: 'lead-1', scope: 'branch:branch-a', fixedSchool: { id: 'branch-a' },
+      filter: { kind: 'exam', status: 'pending' } });
+    expect(mocks.supabaseService).not.toHaveBeenCalled();
+    await expect(GradingQueuePage({ searchParams: Promise.resolve({ branchId: 'branch-b' }) })).rejects.toThrow('NEXT_FORBIDDEN');
+    const page = await AssessmentsPage() as ReactElement<{
       branches: unknown[];
       courses: unknown[];
       assignments: unknown[];
@@ -166,7 +176,7 @@ describe('instructor grading page authorization', () => {
     const fixture = mocks.database as ReturnType<typeof createDatabase>;
 
     expect(page.props.branches).toEqual([{ id: 'branch-a', name: 'Branch A' }]);
-    expect(page.props.courses).toEqual([{ id: 'course-a', title: 'Course A' }]);
+    expect(page.props.courses.map(course => (course as { id: string }).id)).toEqual(['course-a']);
     expect(page.props.assignments).toHaveLength(1);
     expect(JSON.stringify(page.props)).toContain('Allowed description');
     expect(JSON.stringify(page.props)).not.toContain('OTHER BRANCH SECRET');
@@ -177,7 +187,7 @@ describe('instructor grading page authorization', () => {
       method: 'eq', column: 'branch_id', value: 'branch-a',
     });
     expect(fixture.calls.find(({ table, filters }) => table === 'course_versions' && filters.some((f) => f.column === 'id'))?.filters).toContainEqual({
-      method: 'in', column: 'id', value: ['version-a'],
+      method: 'in', column: 'id', value: ['version-a', 'version-old'],
     });
     expect(fixture.calls.every(({ ranges }) => ranges.some(([from, to]) => from === 0 && to === 49))).toBe(true);
     expect(fixture.calls.find(({ table }) => table === 'enrollments')?.orders).toEqual(['course_version_id', 'id']);

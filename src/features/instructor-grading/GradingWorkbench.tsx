@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { Suspense, use, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
@@ -19,7 +20,7 @@ import { useStaffTitleRegistration } from "@/features/workspace/ui/StaffTitleCon
 import { routes } from "@/lib/routes";
 import { parseScopeKey } from "@/lib/admin-scope";
 import { RubricScoreEditor, SubmissionResponse, computeRubricTotal, normalizeSubmissionRows } from "./SubmissionsWorkspace";
-import type { InstructorRubric, SubmissionQueueItem } from "./types";
+import type { InstructorRubric, LocalizedLabel, SubmissionQueueItem } from "./types";
 import { ManualAnswer } from "./ExamsWorkspace";
 import { safeInternalHref } from "./safe-url";
 import {
@@ -77,8 +78,6 @@ function localizedTitle(value: unknown, locale: "vi" | "en"): string | null {
   const translations = object(value);
   return text(translations?.[locale]) ?? text(translations?.[locale === "vi" ? "en" : "vi"]);
 }
-
-const MANUAL_QUESTION_TYPES = new Set(["essay", "short_answer", "upload_answer", "code_answer"]);
 
 function questionTypeLabel(type: unknown, locale: "vi" | "en"): string {
   const labels: Record<string, readonly [string, string]> = {
@@ -156,18 +155,17 @@ function MobilePanelTabs({ id, locale, active, onSelect, gradingLabel }: { id: s
   return <div role="tablist" aria-label={locale === "vi" ? "Bảng chấm bài" : "Grading panels"} className="flex gap-1 border-b border-border lg:hidden">{tabs.map((tab, index) => <button key={tab.value} id={`${id}-${tab.value}-tab`} role="tab" aria-selected={active === tab.value} aria-controls={`${id}-${tab.value}-panel`} tabIndex={active === tab.value ? 0 : -1} onClick={() => onSelect(tab.value)} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) { event.preventDefault(); move(index, event.key); } }} className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-medium leading-normal outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${active === tab.value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{tab.label}</button>)}</div>;
 }
 
-/**
- * A question needs manual scoring when its declared type is one of the manual types OR the pinned
- * grading run deferred it — a `short_answer` whose safe-regex fallback could not decide lands on
- * `result.status === 'pending_manual'` — OR a manual score has already been stored for it. The
- * stored-score arm is what keeps a question editable after its first save, since saving clears
- * `pending_manual`. This mirrors the evidence the server's `manualGrading` gate uses, so the two
- * can never disagree about which questions must be scored.
- */
 function isManualQuestion(item: RecordValue): boolean {
-  return MANUAL_QUESTION_TYPES.has(String(item.type))
-    || object(item.result)?.status === "pending_manual"
-    || numeric(item.manualPoints) !== null;
+  const result = object(item.result);
+  if (item.type === "question_group" || object(item.grading)?.selfAssessment === true) return false;
+  // Older detail responses lack the explicit eligibility flag.
+  if (typeof item.manual === "boolean") return item.manual;
+  return result?.status === "pending_manual" || numeric(item.manualPoints) !== null;
+}
+
+function questionMaximum(item: RecordValue | undefined): number {
+  return numeric(item?.maxPoints) ?? numeric(object(item?.result)?.maxPoints)
+    ?? numeric(object(item?.grading)?.rubricMax) ?? numeric(object(item?.grading)?.points) ?? 0;
 }
 
 function previewRuntime(locale: "vi" | "en"): LessonRuntime {
@@ -211,22 +209,70 @@ function SourceDetails({ titles, itemFallback, version }: { titles?: WorkbenchTi
   </div>;
 }
 
+function matchesFields(value: unknown, expected: RecordValue): boolean {
+  const fields = object(value);
+  return !!fields && Object.keys(fields).length === Object.keys(expected).length
+    && Object.entries(expected).every(([key, item]) => Object.hasOwn(fields, key) && fields[key] === item);
+}
+
+/** Validate the raw response before the display adapter can default any missing fields. */
+function confirmedAssignmentGrade(value: unknown, current: SubmissionQueueItem, draft: {
+  scores: Record<string, number>;
+  feedback: LocalizedLabel;
+  decision: "approved" | "changes_requested";
+  release: boolean;
+  total: number;
+  max: number;
+}) {
+  const row = object(value);
+  const grade = object(row?.grade);
+  const identity = ["id", "userId", "courseVersionId", "itemId", "blockId", "branchId", "assignmentId", "attemptNo"] as const;
+  if (!row || !grade || identity.some(key => row[key] !== current[key])
+    || row.status !== (draft.release ? draft.decision : "in_review")
+    || grade.released !== draft.release || grade.decision !== draft.decision
+    || typeof grade.gradedAt !== "string" || !Number.isFinite(Date.parse(grade.gradedAt))
+    || (current.grade?.gradedAt && Date.parse(grade.gradedAt) <= Date.parse(current.grade.gradedAt))
+    || !matchesFields(grade.rubricScores, draft.scores)
+    || (typeof draft.feedback === "string" ? grade.feedback !== draft.feedback : !matchesFields(grade.feedback, draft.feedback))
+    || grade.totalPoints !== (draft.max > 0 ? draft.total : null)
+    || grade.maxPoints !== (draft.max > 0 ? draft.max : null)
+    || (draft.max > 0 ? typeof grade.passed !== "boolean" : grade.passed !== null)) {
+    throw new Error("Invalid assignment grade confirmation");
+  }
+  const updated = normalizeSubmissionRows([row], [])[0];
+  if (!updated?.grade) throw new Error("Invalid assignment grade");
+  // Keep the pinned response, files and learner details from the original authorized read.
+  return { ...current, status: updated.status, grade: updated.grade };
+}
+
 function AssignmentWorkbench({ detail, props }: { detail: RecordValue; props: Props }) {
   const source = object(detail.source) ?? {};
+  const scope = parseScopeKey(props.scope);
   const [submission,setSubmission] = useState<SubmissionQueueItem|undefined>(()=>normalizeSubmissionRows([detail.submission], [])[0]);
   const [success,setSuccess]=useState('');
   const rubric = (source.rubric ?? { criteria: [] }) as InstructorRubric;
   const [scores, setScores] = useState<Record<string, number>>(() => submission?.grade?.rubricScores ?? {});
-  const [feedback, setFeedback] = useState(() => typeof submission?.grade?.feedback === "string" ? submission.grade.feedback : submission?.grade?.feedback?.[props.locale] ?? "");
+  const [feedback, setFeedback] = useState<LocalizedLabel>(() => submission?.grade?.feedback ?? "");
+  const otherLocale = props.locale === "en" ? "vi" : "en";
+  const primary = typeof feedback === "string" ? feedback : feedback[props.locale] ?? "";
+  const secondary = typeof feedback === "string" ? "" : feedback[otherLocale] ?? "";
+  function updateFeedback(language: "en" | "vi", value: string) {
+    if (language === props.locale && typeof feedback === "string") return setFeedback(value);
+    const next = typeof feedback === "string" ? { [props.locale]: feedback } : { ...feedback };
+    if (value.trim()) next[language] = value;
+    else delete next[language];
+    setFeedback(Object.keys(next).length ? next : "");
+  }
   const [decision, setDecision] = useState<"approved" | "changes_requested">(() => submission?.grade?.decision ?? "approved");
   const [busy, setBusy] = useState<"save" | "complete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<"prompt" | "grading">("prompt");
-  const [saved, setSaved] = useState(() => JSON.stringify({ scores: submission?.grade?.rubricScores ?? {}, feedback: typeof submission?.grade?.feedback === "string" ? submission.grade.feedback : submission?.grade?.feedback?.[props.locale] ?? "", decision: submission?.grade?.decision ?? "approved" }));
+  const [saved, setSaved] = useState(() => JSON.stringify({ scores, feedback, decision }));
+  const feedbackOnly = source.rubric === null;
   const total = computeRubricTotal(rubric, scores);
   const vi = props.locale === "vi";
   const panel = useTranslations("staffUi.grading.workbench.panels");
-  const labels = { prompt: panel("prompt"), response: panel("response"), rubric: panel("rubric"), save: panel("save"), complete: panel("complete"), feedback: panel("feedback"), source: panel("source") };
+  const labels = { prompt: panel("prompt"), response: panel("response"), rubric: feedbackOnly ? (vi ? "Phản hồi và quyết định" : "Feedback and decision") : panel("rubric"), save: panel("save"), complete: panel("complete"), feedback: panel("feedback"), source: panel("source") };
   // Locked from the server's own view of the grade, never from a local optimistic guess.
   const completed = submission?.grade?.released === true;
   const inBounds = rubric.criteria.every((criterion) => {
@@ -234,30 +280,36 @@ function AssignmentWorkbench({ detail, props }: { detail: RecordValue; props: Pr
     return score === undefined || (Number.isFinite(score) && score >= 0 && score <= criterion.maxPoints);
   });
   // Completion needs every criterion scored; a draft may be partial and still save.
-  const fullyScored = rubric.criteria.length > 0 && rubric.criteria.every((criterion) =>
+  const fullyScored = feedbackOnly || rubric.criteria.length > 0 && rubric.criteria.every((criterion) =>
     Object.hasOwn(scores, criterion.id) && Number.isFinite(scores[criterion.id])
     && scores[criterion.id] >= 0 && scores[criterion.id] <= criterion.maxPoints);
   async function submit(release: boolean): Promise<boolean> {
     if (!submission || completed || busy) return false;
     if (release ? !fullyScored : !inBounds) return false;
-    setBusy(release ? "complete" : "save"); setError(null);
+    setBusy(release ? "complete" : "save");
+    setError(null);
+    setSuccess("");
     try {
-      const result = await readApiData<{ submission?: { grade?: unknown } }>(await fetch(`/api/v1/studio/submissions/${encodeURIComponent(submission.id)}/grade`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rubricScores: scores, feedback, decision, release }) }));
-      const updated = result.submission?.grade ? normalizeSubmissionRows([result.submission], [])[0] : undefined;
-      // Completion is irreversible in the UI, so only the server's returned released grade may
-      // lock it or announce that the learner can see the result.
-      if (release && updated?.grade?.released !== true) throw new Error("Invalid completed grade response");
+      const query = scope?.kind === 'branch' ? '?branchId=' + encodeURIComponent(scope.branchId) : '';
+      const result = await readApiData<{ submission?: unknown }>(await staffFetch(`/api/v1/studio/submissions/${encodeURIComponent(submission.id)}/grade${query}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rubricScores: scores, feedback, decision, release, expectedGradedAt: submission.grade?.gradedAt ?? null }),
+      }));
+      const updated = confirmedAssignmentGrade(result.submission, submission, { scores, feedback, decision, release, ...total });
+      setSubmission(updated);
       setSaved(JSON.stringify({ scores, feedback, decision }));
-      if (updated) {
-        setSubmission(updated);const nextScores=updated.grade?.rubricScores??scores;const nextFeedback=typeof updated.grade?.feedback==='string'?updated.grade.feedback:updated.grade?.feedback?.[props.locale]??feedback;const nextDecision=updated.grade?.decision??decision;setScores(nextScores);setFeedback(nextFeedback);setDecision(nextDecision);setSaved(JSON.stringify({scores:nextScores,feedback:nextFeedback,decision:nextDecision}));
-      }
-      setSuccess(vi?(release?'Đã hoàn tất chấm. Học viên xem được điểm và phản hồi.':'Đã lưu bản chấm.'):(release?'Grading completed. The learner can see the score and feedback.':'Grading draft saved.'));
+      setSuccess(!release ? (vi ? "Đã lưu bản chấm." : "Grading draft saved.")
+        : feedbackOnly ? (vi ? "Học viên có thể xem quyết định và phản hồi." : "The learner can see the decision and feedback.")
+        : (vi ? "Đã hoàn tất chấm. Học viên xem được điểm và phản hồi." : "Grading completed. The learner can see the score and feedback."));
       return true;
     } catch (cause) {
       const code = cause instanceof WorkspaceApiError ? cause.code : null;
       setError(
         code === 'RUBRIC_INCOMPLETE'
           ? (vi ? "Mọi tiêu chí rubric cần có điểm trước khi hoàn tất chấm. Nội dung chấm vẫn được giữ lại." : "Every rubric criterion needs a score before grading is completed. Your grading edits are retained.")
+        : code === 'STALE_GRADE' || code === 'GRADE_RELEASED'
+          ? (vi ? "Bản chấm đã thay đổi. Hãy sao chép nội dung cần giữ rồi tải lại trang." : "This grade has changed. Copy any edits you want to keep, then reload the page.")
         : code === 'STALE_SUBMISSION'
           ? (vi ? "Học viên đã nộp bản mới hơn; hãy mở lại bài nộp mới. Nội dung chấm vẫn được giữ lại." : "The learner submitted a newer revision; reopen the newer submission. Your grading edits are retained.")
         : workspaceErrorMessage(cause, vi ? "Không thể lưu; nội dung chấm vẫn được giữ lại." : "Could not save; your grading edits are retained."),
@@ -268,8 +320,13 @@ function AssignmentWorkbench({ detail, props }: { detail: RecordValue; props: Pr
   }
   const dirty = !completed && saved !== JSON.stringify({ scores, feedback, decision });
   const guard = useUnsavedChanges(dirty, () => submit(false));
-  const serverFeedback = typeof submission?.grade?.feedback === "string" ? submission.grade.feedback : submission?.grade?.feedback?.[props.locale];
+  const serverFeedback = localizedTitle(submission?.grade?.feedback, props.locale) ?? undefined;
   const panelId = useId();
+  if (!submission || submission.id !== props.id || (scope?.kind === 'branch' && submission.branchId !== scope.branchId)
+    || source.itemId !== submission.itemId || (source.courseVersionId !== undefined && source.courseVersionId !== submission.courseVersionId)
+    || (source.assignmentId !== undefined && source.assignmentId !== submission.assignmentId)) {
+    return <p role="alert">{vi ? "Bài nộp không khớp với yêu cầu. Hãy tải lại trang." : "The submission does not match this request. Reload the page."}</p>;
+  }
   // Never a raw item id in the header: only the server-resolved title (the pinned prompt shows its own).
   const itemTitle = props.titles?.item ?? null;
   const sourceDetails = <SourceDetails titles={props.titles} itemFallback={localizedTitle(object(source.prompt)?.title, props.locale)} version={source.courseVersion} />;
@@ -288,25 +345,35 @@ function AssignmentWorkbench({ detail, props }: { detail: RecordValue; props: Pr
     <div id={`${panelId}-grading-panel`} role="tabpanel" aria-labelledby={`${panelId}-grading-tab`} className={`${mobileTab === "grading" ? "" : "hidden"} min-w-0 lg:block`}>
       <SectionCard
         title={labels.rubric}
-        description={completed ? (vi ? "Điểm đã hoàn tất và không thể sửa." : "This completed grade is immutable.") : (vi ? "Bản chấm là bản nháp riêng tư: học viên không thấy điểm hoặc phản hồi cho đến khi bạn hoàn tất chấm." : "A grading draft stays private: the learner sees no score or feedback until you complete grading.")}
+        description={feedbackOnly
+          ? (completed ? (vi ? "Quyết định đã công bố và không thể sửa." : "This decision is final.")
+            : (vi ? "Bài này chỉ nhận phản hồi. Bản nháp được giữ riêng tư cho đến khi hoàn tất." : "Feedback only. Your draft stays private until you complete grading."))
+          : completed ? (vi ? "Điểm đã hoàn tất và không thể sửa." : "This completed grade is immutable.") : (vi ? "Bản chấm là bản nháp riêng tư: học viên không thấy điểm hoặc phản hồi cho đến khi bạn hoàn tất chấm." : "A grading draft stays private: the learner sees no score or feedback until you complete grading.")}
         columns={1}
         contentClassName="gap-4"
 
       >
-        {completed ? <CompletedResult locale={props.locale} score={submission?.grade?.totalPoints ?? total.total} max={submission?.grade?.maxPoints ?? total.max} percent={null} feedback={serverFeedback} availableAt={submission?.grade?.gradedAt ?? null} /> : null}
-        {!completed ? <><RubricScoreEditor rubric={rubric} scores={scores} onChange={setScores} disabled={busy !== null} />
-        <CanvasTextArea label={labels.feedback} value={feedback} disabled={busy !== null} onChange={setFeedback} />
+        {completed && <p className="font-semibold">{decision === "approved" ? (vi ? "Đã duyệt" : "Approved") : (vi ? "Yêu cầu sửa" : "Changes requested")}</p>}
+        {completed && (feedbackOnly
+          ? <p className="whitespace-pre-wrap break-words text-sm">{serverFeedback}</p>
+          : <CompletedResult locale={props.locale} score={submission?.grade?.totalPoints ?? total.total} max={submission?.grade?.maxPoints ?? total.max} percent={null} feedback={serverFeedback} availableAt={submission?.grade?.gradedAt ?? null} />)}
+        {!completed ? <>{!feedbackOnly && <RubricScoreEditor rubric={rubric} scores={scores} onChange={setScores} disabled={busy !== null} />}
+        <CanvasTextArea label={labels.feedback} value={primary} disabled={busy !== null} onChange={value => updateFeedback(props.locale, value)} />
+        <details>
+          <summary className="cursor-pointer text-sm">{vi ? "Phản hồi bằng tiếng Anh" : "Vietnamese translation"}</summary>
+          <CanvasTextArea label={vi ? "Tiếng Anh" : "Vietnamese"} value={secondary} disabled={busy !== null} onChange={value => updateFeedback(otherLocale, value)} />
+        </details>
         <CanvasRadioInputGroup name={`${panelId}-decision`} description={vi ? 'Quyết định' : 'Decision'} value={decision} disabled={busy !== null} onChange={(_event, value) => setDecision(value as 'approved' | 'changes_requested')}>
-          <CanvasRadioInput value="approved" label={vi ? 'Đạt' : 'Approved'} />
+          <CanvasRadioInput value="approved" label={vi ? 'Duyệt' : 'Approved'} />
           <CanvasRadioInput value="changes_requested" label={vi ? 'Yêu cầu sửa' : 'Changes requested'} />
         </CanvasRadioInputGroup>
         </> : null}
-        {success?<p role="status" className="text-sm leading-normal text-foreground">{success}</p>:null}
+        {success && !dirty ? <p role="status" className="text-sm leading-normal text-foreground">{success}</p>:null}
         {error ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p> : null}
         {!completed && !fullyScored ? <p id={`${panelId}-completion-reason`} className="text-xs leading-normal text-muted-foreground">{vi ? "Cần điểm hợp lệ cho mọi tiêu chí trước khi hoàn tất chấm." : "Every criterion needs a valid score before grading can be completed."}</p> : null}
       </SectionCard>
     </div>
-  </div>{!completed ? <div className="sticky bottom-0 z-10 -mx-1 grid gap-2 border-t border-border bg-background px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:items-center sm:justify-between sm:gap-3">
+  </div>{!completed ? <div className={`sticky bottom-0 z-10 -mx-1 gap-2 border-t border-border bg-background px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:justify-between sm:gap-3 ${mobileTab === "grading" ? "grid sm:flex" : "hidden lg:flex"}`}>
     <p className="text-sm font-medium">{busy ? (vi ? "Đang lưu…" : "Saving…") : dirty ? (vi ? "Có thay đổi chưa lưu" : "Unsaved changes") : (vi ? "Không có thay đổi chưa lưu" : "All changes saved")}</p>
     <div className="grid grid-cols-2 gap-2 sm:flex"><CanvasButton variant="outline" disabled={busy !== null || !inBounds} onClick={() => void submit(false)}>{busy === "save" ? "…" : labels.save}</CanvasButton><CanvasButton aria-describedby={!fullyScored ? `${panelId}-completion-reason` : undefined} disabled={busy !== null || !fullyScored} onClick={() => void submit(true)}>{busy === "complete" ? "…" : labels.complete}</CanvasButton></div>
   </div> : null}{guard.dialog}</>;
@@ -327,7 +394,7 @@ function ExamWorkbench({ detail, props }: { detail: RecordValue; props: Props })
   const resultAvailableAt = finalState?.resultAvailableAt ?? text(rawAttempt.resultAvailableAt);
   const releasedAt = finalState?.releasedAt ?? text(rawAttempt.releasedAt);
   const attemptId = text(rawAttempt.attemptId) ?? props.id;
-  useEffect(() => { const nextPoints = question?.manualPoints === null || question?.manualPoints === undefined ? "" : String(question.manualPoints); const nextFeedback = typeof question?.manualFeedback === "string" ? question.manualFeedback : ""; setPoints(nextPoints); setFeedback(nextFeedback); setSavedQuestion(JSON.stringify({ nextPoints, nextFeedback })); }, [question]);
+  useEffect(() => { const nextPoints = question?.manualPoints === null || question?.manualPoints === undefined ? "" : String(question.manualPoints); const nextFeedback = localizedTitle(question?.manualFeedback, props.locale) ?? ""; setPoints(nextPoints); setFeedback(nextFeedback); setSavedQuestion(JSON.stringify({ nextPoints, nextFeedback })); }, [question, props.locale]);
   const vi = props.locale === "vi"; const panel = useTranslations("staffUi.grading.workbench.panels");
   const labels = { questions: panel("questions"), prompt: panel("examPrompt"), answer: panel("answer"), grade: panel("gradeQuestion"), complete: panel("complete") };
   const manualType = question ? isManualQuestion(question) : false;
@@ -335,7 +402,7 @@ function ExamWorkbench({ detail, props }: { detail: RecordValue; props: Props })
   // scored once: saving a question clears its pending_manual result but must not lock the field.
   const gradingOpen = isManualGradingOpen(attemptStatus);
   const editable = manualType && gradingOpen;
-  const maxPoints = Number(object(question?.grading)?.points ?? 0);
+  const maxPoints = questionMaximum(question);
   const validPoints = points.trim() !== "" && Number.isFinite(Number(points)) && Number(points) >= 0 && Number(points) <= maxPoints;
   const manualQuestions = questions.filter(isManualQuestion);
   // The server publishes the completion gate; deriving it locally is only the fallback for a
@@ -346,21 +413,23 @@ function ExamWorkbench({ detail, props }: { detail: RecordValue; props: Props })
     .map((item) => String(item.questionId)));
   const everyManualScored = progress?.complete ?? (manualQuestions.length > 0 && manualQuestions.every((item) => {
     const scored = numeric(item.manualPoints);
-    const limit = Number(object(item.grading)?.points ?? 0);
+    const limit = questionMaximum(item);
     return scored !== null && scored >= 0 && scored <= limit;
   }));
   const dirty = gradingOpen && savedQuestion !== JSON.stringify({ nextPoints: points, nextFeedback: feedback });
   async function refresh(): Promise<void> {
     const params=detailQuery(props.scope, props.actorId, props.locale);
-    setCurrentDetail(await readApiData<RecordValue>(await fetch(`/api/v1/studio/grading/exams/${encodeURIComponent(props.id)}?${params}`)));
+    setCurrentDetail(await readApiData<RecordValue>(await staffFetch(`/api/v1/studio/grading/exams/${encodeURIComponent(props.id)}?${params}`)));
   }
   async function save(): Promise<boolean> {
     if (!question || !editable || !validPoints || busy) return false;
     setBusy("question"); setError(null);
     try {
-      await readApiData(await fetch(`/api/v1/studio/exams/attempts/${encodeURIComponent(attemptId)}/manual-grade`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ branchId: rawAttempt.branchId, questionId: question.questionId, points: Number(points), feedback }) }));
-      setSavedQuestion(JSON.stringify({ nextPoints: points, nextFeedback: feedback }));
+      const previous = object(question.manualFeedback);
+      const comment = previous ? { ...previous, [props.locale]: feedback } : feedback;
+      await readApiData(await staffFetch(`/api/v1/studio/exams/attempts/${encodeURIComponent(attemptId)}/manual-grade`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ branchId: rawAttempt.branchId, questionId: question.questionId, points: Number(points), feedback: comment }) }));
       await refresh();
+      setSavedQuestion(JSON.stringify({ nextPoints: points, nextFeedback: feedback }));
       setSaveMessage(vi?'Đã lưu điểm câu hỏi.':'Question grade saved.');
       return true;
     } catch (cause) { setError(workspaceErrorMessage(cause, vi ? "Không thể lưu; nội dung chấm vẫn được giữ lại." : "Could not save; your grading edits are retained.")); return false; }
@@ -404,14 +473,22 @@ function ExamWorkbench({ detail, props }: { detail: RecordValue; props: Props })
     finally { setBusy(null); }
   }
   const guard = useUnsavedChanges(dirty, save);
-  async function selectQuestion(index: number) { if (index === selected || await guard.requestLeave()) setSelected(index); }
-  const legacyRelease = needsLegacyRelease({ status: attemptStatus, resultAvailableAt, releasedAt });
+  async function selectQuestion(index: number) { if (index !== selected && await guard.requestLeave()) {
+      setError(null);
+      setSaveMessage("");
+      setSelected(index);
+    } }
+  const legacyRelease = needsLegacyRelease({ status: attemptStatus, resultAvailableAt, releasedAt })
+    && object(rawAttempt.review)?.waitingForScoreRelease !== false;
   const releaseHref = routes.grading.assessments({ branchId: text(rawAttempt.branchId) ?? '', courseVersionId: text(rawAttempt.courseVersionId) ?? '', itemId: text(rawAttempt.itemId) ?? '' });
   const finalPoints = finalState?.points ?? numeric(rawAttempt.points);
   const finalMax = finalState?.maxPoints ?? numeric(rawAttempt.maxPoints);
   const finalPercent = finalState?.percent ?? numeric(rawAttempt.percent);
   const remainingManual = progress ? Math.max(0, progress.total - progress.scored) : outstanding.size;
   const panelId = useId();
+  const finished = attemptStatus === "graded";
+  const isGroup = question?.type === "question_group";
+  const earned = numeric(object(question?.result)?.points);
   const examTitle = props.titles?.item ?? text(rawAttempt.itemTitle) ?? text(currentDetail.itemTitle);
   return <><WorkbenchIdentity locale={props.locale} learner={text(currentDetail.learnerName) ?? text(rawAttempt.learnerName)} course={props.titles?.course} assessment={examTitle} attempt={numeric(rawAttempt.attemptNo)} nextHref={props.nextHref}/><MobilePanelTabs id={panelId} locale={props.locale} active={mobileTab} onSelect={setMobileTab} gradingLabel={vi ? "Chấm điểm" : "Grading"}/><div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:items-start">
     <SectionCard
@@ -428,27 +505,30 @@ function ExamWorkbench({ detail, props }: { detail: RecordValue; props: Props })
       <SectionCard title={labels.answer} columns={1}>
         {question ? <>
           <details className="min-w-0 border-y border-border py-3"><summary className="cursor-pointer text-sm font-medium">{labels.prompt}</summary><div className="mt-4">{rich(question.context)?<RichContentView content={rich(question.context) as never} runtime={previewRuntime(props.locale)}/>:null}<Preview value={question.prompt} runtime={previewRuntime(props.locale)} path={`/grading/exam/${String(question.questionId)}`} answer={question.answer} result={question.result} /></div></details>
-          <section aria-label={labels.answer} className="min-w-0"><div className="py-2"><ManualAnswer question={{ questionId: String(question.questionId), type: String(question.type), content: question.prompt, answer: question.answer, maxPoints, points: question.manualPoints as number | null, feedback: question.manualFeedback } as never} /></div></section>
+          {isGroup ? <p className="py-3 text-sm text-muted-foreground">{vi ? "Chọn từng câu hỏi trong nhóm để xem câu trả lời. Điểm nhóm được cộng tự động." : "Select a question in this group to review its answer. Group scores are calculated automatically."}</p> : <section aria-label={labels.answer} className="min-w-0"><div className="py-2"><ManualAnswer question={{ questionId: String(question.questionId), type: String(question.type), content: question.prompt, answer: question.answer, maxPoints, points: question.manualPoints as number | null, feedback: question.manualFeedback }} /></div></section>}
         </> : <p className="text-sm leading-normal text-muted-foreground">{vi ? "Không có câu hỏi trong bản chụp đã ghim." : "No questions were found in the pinned snapshot."}</p>}
       </SectionCard>
     </div>
     <div id={`${panelId}-grading-panel`} role="tabpanel" aria-labelledby={`${panelId}-grading-tab`} className={`${mobileTab === "grading" ? "" : "hidden"} min-w-0 lg:block`}>
       <SectionCard
         title={vi ? "Chấm điểm" : "Scoring"}
-        description={gradingOpen ? (vi ? "Điểm câu hỏi là bản nháp riêng tư và có thể sửa cho đến khi bạn hoàn tất chấm." : "Question scores stay a private draft and remain editable until you complete grading.") : (vi ? "Đã hoàn tất chấm; không thể sửa điểm." : "Grading is complete; scores can no longer be edited.")}
+        description={!gradingOpen && !finished ? (vi ? "Lượt thi này không thể chấm." : "This attempt is unavailable for grading.") : gradingOpen ? (vi ? "Điểm câu hỏi là bản nháp riêng tư và có thể sửa cho đến khi bạn hoàn tất chấm." : "Question scores stay a private draft and remain editable until you complete grading.") : (vi ? "Đã hoàn tất chấm; không thể sửa điểm." : "Grading is complete; scores can no longer be edited.")}
         columns={1}
         contentClassName="gap-4"
 
       >
         {saveMessage?<p role="status" className="text-sm leading-normal text-foreground">{saveMessage}</p>:null}
-        {!gradingOpen ? <CompletedResult locale={props.locale} score={finalPoints} max={finalMax} percent={finalPercent} availableAt={resultAvailableAt} /> : null}
-        {!gradingOpen && manualType ? <p className="text-sm leading-normal text-muted-foreground">{vi ? "Câu hỏi này không còn chờ chấm tay." : "This question is no longer pending manual grading."}</p> : null}
-        {legacyRelease && props.canRelease ? <div className="rounded-md border border-warning-border bg-warning p-3 text-sm leading-normal text-warning-foreground"><p className="font-medium">{vi ? "Kết quả cũ chưa công bố" : "Legacy unreleased result"}</p><p className="mt-1">{vi ? "Lượt thi này đã chấm xong trước khi có cơ chế hiển thị kết quả mới. Dùng công bố kết quả cũ để hiển thị cho học viên." : "This attempt finished grading before result availability existed. Use the legacy release operation to show it to the learner."}</p><CanvasButton href={releaseHref} variant="outline" size="sm" className="mt-3">{vi ? "Mở công bố kết quả cũ" : "Open legacy result release"}</CanvasButton></div> : null}
-        {question && gradingOpen ? manualType ? <><CanvasNumberInput renderLabel={vi ? `Điểm / ${maxPoints}` : `Points / ${maxPoints}`} min={0} max={maxPoints} showArrows={false} value={points} interaction={!editable || busy !== null ? "disabled" : "enabled"} onChange={(_event, value) => setPoints(value)} /><CanvasTextArea label={vi ? "Phản hồi" : "Feedback"} value={feedback} disabled={!editable || busy !== null} onChange={setFeedback} />{error ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p> : null}{!editable ? <p className="text-sm leading-normal text-muted-foreground">{vi?"Câu hỏi này không còn chờ chấm tay.":"This question is no longer pending manual grading."}</p> : null}</> : <p className="text-sm leading-normal text-muted-foreground">{vi ? "Câu hỏi này được chấm tự động và chỉ đọc." : "This question is automatically graded and read-only."}</p> : null}
+        {earned !== null && (finished || (gradingOpen && !manualType)) ? <p className="text-sm font-medium tabular-nums">
+          {isGroup ? (vi ? "Điểm nhóm" : "Group score") : (vi ? "Điểm câu hỏi" : "Question score")} · {earned} / {maxPoints}
+        </p> : null}
+        {finished ? <CompletedResult locale={props.locale} feedback={manualType ? localizedTitle(question?.manualFeedback, props.locale) ?? undefined : undefined} score={finalPoints} max={finalMax} percent={finalPercent} availableAt={resultAvailableAt} /> : null}
+        {finished && manualType ? <p className="text-sm leading-normal text-muted-foreground">{vi ? "Câu hỏi này không còn chờ chấm tay." : "This question is no longer pending manual grading."}</p> : null}
+        {legacyRelease && props.canRelease && text(rawAttempt.branchId) ? <div className="rounded-md border border-warning-border bg-warning p-3 text-sm leading-normal text-warning-foreground"><p className="font-medium">{vi ? "Kết quả cũ chưa công bố" : "Legacy unreleased result"}</p><p className="mt-1">{vi ? "Lượt thi này đã chấm xong trước khi có cơ chế hiển thị kết quả mới. Dùng công bố kết quả cũ để hiển thị cho học viên." : "This attempt finished grading before result availability existed. Use the legacy release operation to show it to the learner."}</p><CanvasButton href={releaseHref} variant="outline" size="sm" className="mt-3">{vi ? "Mở công bố kết quả cũ" : "Open legacy result release"}</CanvasButton></div> : null}
+        {question && gradingOpen && !isGroup ? manualType ? <><CanvasNumberInput renderLabel={vi ? `Điểm / ${maxPoints}` : `Points / ${maxPoints}`} min={0} max={maxPoints} showArrows={false} value={points} interaction={!editable || busy !== null ? "disabled" : "enabled"} onChange={(_event, value) => setPoints(value)} /><CanvasTextArea label={vi ? "Phản hồi" : "Feedback"} value={feedback} disabled={!editable || busy !== null} onChange={setFeedback} />{error ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p> : null}{!editable ? <p className="text-sm leading-normal text-muted-foreground">{vi?"Câu hỏi này không còn chờ chấm tay.":"This question is no longer pending manual grading."}</p> : null}</> : <p className="text-sm leading-normal text-muted-foreground">{vi ? "Câu hỏi này được chấm tự động và chỉ đọc." : "This question is automatically graded and read-only."}</p> : null}
         {gradingOpen ? <div id={`${panelId}-completion-reason`} className="grid gap-2 border-t border-border pt-4">{!everyManualScored ? <p className="text-xs leading-normal text-muted-foreground">{vi ? `Mọi câu hỏi chấm tay cần điểm hợp lệ trước khi hoàn tất chấm.${progress ? ` Đã chấm ${progress.scored}/${progress.total}.` : ''}` : `Every manual question needs a valid score before grading can be completed.${progress ? ` Scored ${progress.scored} of ${progress.total}.` : ''}`}</p> : dirty ? <p className="text-xs leading-normal text-muted-foreground">{vi ? "Lưu điểm câu hỏi đang sửa trước khi hoàn tất chấm." : "Save the question grade you are editing before completing grading."}</p> : null}{!manualType && error ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p> : null}</div> : null}
       </SectionCard>
     </div>
-  </div>{gradingOpen ? <div className="sticky bottom-0 z-10 grid gap-2 border-t border-border bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:items-center sm:justify-between sm:gap-3">
+  </div>{gradingOpen ? <div className={`sticky bottom-0 z-10 gap-2 border-t border-border bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:justify-between sm:gap-3 ${mobileTab === "grading" ? "grid sm:flex" : "hidden lg:flex"}`}>
     <p className="text-sm font-medium">{busy ? (vi ? "Đang lưu…" : "Saving…") : dirty ? (vi ? "Có thay đổi chưa lưu" : "Unsaved changes") : (vi ? "Không có thay đổi chưa lưu" : "All changes saved")}</p>
     <div className="grid grid-cols-2 gap-2 sm:flex">{editable ? <CanvasButton variant="outline" disabled={busy !== null || !validPoints} onClick={() => void save()}>{labels.grade}</CanvasButton> : null}<CanvasButton aria-describedby={!everyManualScored || dirty ? `${panelId}-completion-reason` : undefined} disabled={busy !== null || !everyManualScored || dirty} onClick={() => void complete()}>{labels.complete}</CanvasButton></div>
   </div> : null}{guard.dialog}</>;
@@ -459,7 +539,7 @@ function LoadedGradingWorkbench(props: Props) {
   const [backHref,setBackHref]=useState(() => routes.grading.queue());
   useEffect(()=>{const back=safeInternalHref(new URLSearchParams(window.location.search).get('back'));if(back)setBackHref(back)},[]);
   const [detail, setDetail] = useState<RecordValue | null>(null); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { const controller = new AbortController(); setDetail(null);setError(null); const path = props.kind === "assignments" ? "assignments" : "exams"; const params = detailQuery(props.scope, props.actorId, props.locale); void fetch(`/api/v1/studio/grading/${path}/${encodeURIComponent(props.id)}?${params}`, { signal: controller.signal }).then((response) => readApiData<unknown>(response)).then((value) => { const parsed = object(value); if (!parsed) throw new Error("Invalid grading detail"); if(!controller.signal.aborted)setDetail(parsed); }).catch((cause) => { if (!controller.signal.aborted) setError(workspaceErrorMessage(cause, props.locale === "vi" ? "Không thể tải nguồn lịch sử đã ghim." : "The pinned historical source is unavailable.")); }); return () => controller.abort(); }, [props.kind,props.id,props.scope,props.actorId,props.locale]);
+  useEffect(() => { const controller = new AbortController(); setDetail(null);setError(null); const path = props.kind === "assignments" ? "assignments" : "exams"; const params = detailQuery(props.scope, props.actorId, props.locale); void staffFetch(`/api/v1/studio/grading/${path}/${encodeURIComponent(props.id)}?${params}`, { signal: controller.signal }).then((response) => readApiData<unknown>(response)).then((value) => { const parsed = object(value); if (!parsed) throw new Error("Invalid grading detail"); if(!controller.signal.aborted)setDetail(parsed); }).catch((cause) => { if (!controller.signal.aborted) setError(workspaceErrorMessage(cause, props.locale === "vi" ? "Không thể tải nguồn lịch sử đã ghim." : "The pinned historical source is unavailable.")); }); return () => controller.abort(); }, [props.kind,props.id,props.scope,props.actorId,props.locale]);
   if (error) return <section className="mx-auto max-w-3xl space-y-4 rounded-lg border border-border bg-card p-6 text-card-foreground"><p className="text-xs font-medium leading-normal text-destructive-soft-foreground">{props.locale === "vi" ? "Lỗi tải dữ liệu" : "Load error"}</p><h1 tabIndex={-1} className="text-xl font-bold leading-[1.4]">{props.locale === "vi" ? "Không có nguồn lịch sử" : "Historical source unavailable"}</h1><p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p><CanvasButton href={backHref} variant="outline"><ArrowLeft aria-hidden="true" />{t(`back.${backLabelKey(backHref)}`)}</CanvasButton></section>;
   if (!detail) return <div role="status" className="flex min-h-40 items-center justify-center gap-2 rounded-lg border border-border bg-card p-6 text-sm leading-normal text-muted-foreground"><LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{props.locale === "vi" ? "Đang tải bài chấm…" : "Loading grading workbench…"}</div>;
   return <><Link href={backHref} className="mb-4 inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"><ArrowLeft aria-hidden="true" className="size-4" />{t(`back.${backLabelKey(backHref)}`)}</Link>{props.kind === "assignments" ? <AssignmentWorkbench detail={detail} props={props} /> : <ExamWorkbench detail={detail} props={props} />}</>;

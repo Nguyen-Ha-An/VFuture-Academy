@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { COURSE_REF, itemRef, makeDiagnostic, type ValidationReport } from '@/content-engine/diagnostics';
 import { FIXTURES } from '@/content-engine/fixtures';
@@ -29,6 +29,7 @@ vi.mock('@/features/studio/ui/PreviewPane', () => ({
 vi.mock('@/features/studio/ui/ImportDialog', () => ({ ImportDialog: () => null }));
 vi.mock('@/features/studio/ui/VersionsDrawer', () => ({ VersionsDrawer: () => null }));
 
+import { renderJsonWorkspace } from './workspace-test-tools';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
 const messages = staffUiTestMessages(enMessages, 'en');
@@ -44,14 +45,12 @@ const semanticFailure = (message: string): ValidationReport => ({
   errors: [{ ...makeDiagnostic('E_ANSWER_REF_UNKNOWN', { ref: itemRef('intro'), path: '/blocks/0' }), message: { en: message, vi: message } }],
 });
 
-// These contracts exercise manual JSON editing; the Canvas default is visual.
-beforeEach(() => { window.localStorage.setItem('academy.canvas.editor-mode', 'json'); });
 afterEach(() => { cleanup(); mocks.preview.report = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const revision = () => screen.getByTestId('preview-revision').textContent!;
 const open = () => {
   vi.stubGlobal('fetch', vi.fn());
-  render(<NextIntlClientProvider locale="en" messages={messages}>
+  renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}>
     <Workspace initialDraft={draft} initialReport={clean} recoveryClaim={() => Promise.reject(new Error('no recovery in this suite'))} workflowEnabled={false} />
   </NextIntlClientProvider>);
   return screen.getByRole('textbox', { name: 'JSON editor for manifest' }) as HTMLTextAreaElement;

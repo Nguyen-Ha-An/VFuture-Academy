@@ -6,7 +6,7 @@ import { GradingWorkbench, type WorkbenchTitles } from '../../../../src/features
  * submission and shows its resolved titles and the server-computed "Next in queue" link.
  */
 export type QueueWorkbenchFixture = {
-  submission: { id: string; learnerName: string; submittedAt: string; payload: { text?: string }; status: string; attemptNo: number };
+  submission: { id: string; branchId: string; itemId: string; assignmentId: string; courseVersionId: string; learnerName: string; submittedAt: string; payload: { text?: string }; status: string; attemptNo: number };
   titles: WorkbenchTitles;
   nextHref: string | null;
 };
@@ -63,7 +63,14 @@ export function GradingFixture({ kind, queued, locale = 'en' }: { kind: 'assignm
     const original = window.fetch;
     const malformed = new URLSearchParams(location.search).get('completion') === 'malformed';
     const busy = new URLSearchParams(location.search).get('fixture') === 'busy';
-    const currentAssignment = busy ? {
+    const currentAssignment = queued ? {
+      ...assignment,
+      submission: { ...assignment.submission, ...queued.submission },
+      source: {
+        ...assignment.source, itemId: queued.submission.itemId, courseVersionId: queued.submission.courseVersionId,
+        assignmentId: queued.submission.assignmentId, prompt: { ...assignment.source.prompt, id: queued.submission.assignmentId },
+      },
+    } : busy ? {
       ...assignment,
       submission: { ...assignment.submission, learnerName: 'Nguyễn Thị Thanh Hương — Long bilingual learner name', payload: { text: 'A detailed response with bilingual context. Phân tích bằng chứng và giải thích phương pháp. '.repeat(8), code: { language: 'python', code: 'def evaluate(data):\n    return sum(data) / len(data)' }, links: [{ url: 'https://example.org/research', label: 'Research evidence' }] }, files: [{ assetId: 'fixture-asset', name: 'bilingual-research-submission.pdf', size: 204800, mime: 'application/pdf' }] },
       source: { ...assignment.source, prompt: { ...assignment.source.prompt, title: { en: 'Research project and evidence analysis', vi: 'Dự án nghiên cứu và phân tích bằng chứng' } }, rubric: { criteria: [
@@ -73,6 +80,7 @@ export function GradingFixture({ kind, queued, locale = 'en' }: { kind: 'assignm
       ] } },
     } : assignment;
 
+    let savedGrades = 0;
     let completed = false;
     // A saved manual grade must persist, exactly as the real endpoint does: the detail refetch
     // that follows the save has to return the points and feedback the grader just sent.
@@ -94,16 +102,15 @@ export function GradingFixture({ kind, queued, locale = 'en' }: { kind: 'assignm
       }
       if (url.includes('/submissions/') && init?.method === 'POST') {
         const request = JSON.parse(String(init.body)) as { rubricScores: Record<string, number>; feedback: string; decision: string; release: boolean };
-        return body({ submission: { ...currentAssignment.submission, status: request.release ? 'approved' : 'in_review', grade: { rubricScores: request.rubricScores, feedback: request.feedback, decision: request.decision, released: request.release, totalPoints: Object.values(request.rubricScores).reduce((sum, points) => sum + points, 0), maxPoints: busy ? 15 : 4, gradedAt: '2026-09-07T05:00:00.000Z' } } });
+        return body({ submission: { ...currentAssignment.submission, status: request.release ? request.decision : 'in_review', grade: { rubricScores: request.rubricScores, feedback: request.feedback, decision: request.decision, released: request.release, totalPoints: Object.values(request.rubricScores).reduce((sum, points) => sum + points, 0), maxPoints: busy ? 15 : 4, passed: false, gradedAt: new Date(Date.UTC(2026, 8, 7, 5, 0, ++savedGrades)).toISOString() } } });
       }
       if (url.includes('/exams/')) return body(examDetail(completed, draft, busy, drafts));
-      if (queued) return body({ ...assignment, submission: { ...assignment.submission, ...queued.submission } });
       return body(currentAssignment);
     };
     setReady(true);
     return () => { window.fetch = original; };
   }, [queued]);
   if (!ready) return null;
-  if (queued && kind === 'assignments') return <GradingWorkbench kind="assignments" id={queued.submission.id} actorId="fixture-grader" scope="branch:fixture-branch" locale={locale} canRelease titles={queued.titles} nextHref={queued.nextHref} />;
+  if (queued && kind === 'assignments') return <GradingWorkbench kind="assignments" id={queued.submission.id} actorId="fixture-grader" scope={'branch:' + queued.submission.branchId} locale={locale} canRelease titles={queued.titles} nextHref={queued.nextHref} />;
   return <GradingWorkbench kind={kind} id={kind === 'exams' ? 'fixture-attempt' : 'fixture-submission'} actorId="fixture-grader" scope="branch:fixture-branch" locale={locale} canRelease />;
 }

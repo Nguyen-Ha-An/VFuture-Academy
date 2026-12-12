@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STAFF_FONT_PRELOADS } from '@/features/staff-ui/fonts';
 import type { StaffChrome } from '@/features/staff-ui/types';
 import { StaffWorkspaceShell } from '@/features/staff-ui/ui/StaffWorkspaceShell';
-import { staffShellVariant, uiV2Enabled } from '@/features/workspace/presentation';
 import type { StaffWorkspace } from '@/lib/workspaces';
 import en from '@/messages/en.json';
 import { staffUiTestMessages } from '@/messages/staff-ui';
@@ -49,7 +48,7 @@ import StudioLayout from '@/app/studio/layout';
 const messages = withBenchMessages(staffUiTestMessages(en, 'en'), 'en');
 const SEARCH = (messages.staffUi.shell as { command: { trigger: string } }).command.trigger;
 const identity = { name: 'Nguyễn Thị Thanh Hương', email: 'huong.nguyen@vfuture.test', avatarUrl: null, initials: 'TH' };
-const chrome = (overrides: Partial<StaffChrome> = {}): StaffChrome => ({ theme: 'system', sidebarOpen: true, identity, ...overrides });
+const chrome = (overrides: Partial<StaffChrome> = {}): StaffChrome => ({ theme: 'system', identity, ...overrides });
 const entries = { studio: '/studio', grading: '/grading', admin: '/admin' };
 
 const layouts = {
@@ -90,33 +89,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
   document.cookie = 'sidebar_state=; path=/; max-age=0';
-});
-
-describe('staff shell flag precedence', () => {
-  it('renders Catmin by default with neither flag set', () => {
-    expect(staffShellVariant('studio', {})).toBe('catmin');
-    expect(uiV2Enabled('studio', {})).toBe(true);
-  });
-
-  it('never combines a converted staff page with a legacy shell', () => {
-    expect(staffShellVariant('grading', { UI_V2_SURFACES: '', STAFF_UI_V2_WORKSPACES: 'admin, grading' })).toBe('catmin');
-    expect(staffShellVariant('studio', { UI_V2_SURFACES: '', STAFF_UI_V2_WORKSPACES: 'admin, grading' })).toBe('catmin');
-  });
-
-  it('keeps all staff workspaces on Catmin regardless of older flag values', () => {
-    const env = { UI_V2_SURFACES: 'auth, learner, studio', STAFF_UI_V2_WORKSPACES: 'studio,admin' };
-    expect(staffShellVariant('studio', env)).toBe('catmin');
-    expect(staffShellVariant('admin', env)).toBe('catmin');
-    expect(staffShellVariant('grading', env)).toBe('catmin');
-    expect(staffShellVariant('grading', { UI_V2_SURFACES: 'studio,grading,admin' })).toBe('catmin');
-  });
-
-  it('reads process.env by default (vi.stubEnv)', () => {
-    vi.stubEnv('UI_V2_SURFACES', 'admin');
-    vi.stubEnv('STAFF_UI_V2_WORKSPACES', 'admin,studio');
-    expect(staffShellVariant('admin')).toBe('catmin');
-    expect(staffShellVariant('studio')).toBe('catmin');
-  });
 });
 
 describe.each(Object.keys(layouts) as StaffWorkspace[])('%s layout gate', (workspace) => {
@@ -163,7 +135,7 @@ describe.each(Object.keys(layouts) as StaffWorkspace[])('%s layout gate', (works
   it('renders StaffWorkspaceShell inside the session guard when UI_V2_SURFACES lists it, even with STAFF_UI_V2_WORKSPACES', async () => {
     vi.stubEnv('UI_V2_SURFACES', `auth,learner,${workspace}`);
     vi.stubEnv('STAFF_UI_V2_WORKSPACES', workspace);
-    mocks.readStaffChrome.mockResolvedValue(chrome({ theme: 'dark', sidebarOpen: false }));
+    mocks.readStaffChrome.mockResolvedValue(chrome({ theme: 'dark' }));
     const { container } = await renderLayout(workspace);
 
     const root = container.querySelector<HTMLElement>('.vf-staff');
@@ -175,8 +147,8 @@ describe.each(Object.keys(layouts) as StaffWorkspace[])('%s layout gate', (works
     expect(mocks.readStaffChrome).toHaveBeenCalledTimes(1);
 
     // Real shell parts, wired together: navigation, main landmark, account identity, ⌘K trigger.
-    expect(root).toHaveAttribute('data-state', 'collapsed');
-    fireEvent.click(screen.getByRole('button', { name: (messages.staffUi.shell as {core:{toggleSidebar:string}}).core.toggleSidebar }));
+    expect(root).toHaveAttribute('data-staff-scope', 'central');
+    expect(root?.querySelector('[data-sidebar="trigger"]')).toBeNull();
     const nav = screen.getByRole('navigation', { name: navigation });
     expect(within(nav).getByRole('link', { name: link })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('main')).toHaveAttribute('id', `${workspace}-main`);
@@ -222,8 +194,8 @@ describe('StaffWorkspaceShell server render (no theme or rail flash)', () => {
     expect(root?.getAttribute('data-theme')).toBe(attribute);
   });
 
-  it.each([[true, 'expanded'], [false, 'collapsed']] as const)('sidebarOpen %s renders data-state=%s', (sidebarOpen, state) => {
-    const { root } = ssr(chrome({ sidebarOpen }));
-    expect(root?.getAttribute('data-state')).toBe(state);
+  it('renders the active workspace link on the server', () => {
+    const { root } = ssr(chrome());
+    expect(root?.querySelector('.staff-destinations a[aria-current="page"]')?.getAttribute('href')).toBe('/grading/queue');
   });
 });

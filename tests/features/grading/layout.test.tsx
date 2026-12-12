@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +42,7 @@ function Provider({ children }: { children: React.ReactNode }) {
 describe('Assessment & grading layout gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.readStaffChrome.mockResolvedValue({ theme: 'system', sidebarOpen: true, identity: { name: 'Grader', email: 'grader@example.test', avatarUrl: null, initials: 'GR' } });
+    mocks.readStaffChrome.mockResolvedValue({ theme: 'system', identity: { name: 'Grader', email: 'grader@example.test', avatarUrl: null, initials: 'GR' } });
     mocks.gradingPageContext.mockResolvedValue({
       workspace: 'grading',
       actor: { userId: 'teacher-1', roles: [] },
@@ -67,10 +67,10 @@ describe('Assessment & grading layout gate', () => {
   it('renders the grading shell and its authorized destinations', async () => {
     render(<Provider>{await GradingLayout({ children: <p>Protected</p> })}</Provider>);
 
-    expect(screen.getAllByRole('navigation', { name: 'Assessment & grading navigation' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: 'Grading queue' })[0]).toHaveAttribute('href', '/grading/queue');
+    expect(screen.getAllByRole('navigation', { name: 'Teaching navigation' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Grading' })[0]).toHaveAttribute('href', '/grading/queue');
     expect(screen.getAllByRole('link', { name: 'Assessments' })[0]).toHaveAttribute('href', '/grading/assessments');
-    expect(screen.queryByRole('link', { name: 'Learning reports' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument();
     expect(screen.getByText('Protected')).toBeInTheDocument();
   });
 
@@ -86,8 +86,9 @@ describe('Assessment & grading layout gate', () => {
 
     render(<Provider>{await GradingLayout({ children: <p>Protected</p> })}</Provider>);
 
-    expect(screen.getAllByRole('link', { name: 'Learning reports' })[0]).toHaveAttribute('href', '/grading/reports');
-    expect(screen.queryByRole('link', { name: 'Grading queue' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    expect(screen.getAllByRole('link', { name: 'Reports' })[0]).toHaveAttribute('href', '/grading/reports');
+    expect(screen.queryByRole('link', { name: 'Grading' })).not.toBeInTheDocument();
   });
 
   it('offers only the authorized grading workspace in global navigation', async () => {

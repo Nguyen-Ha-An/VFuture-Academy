@@ -42,7 +42,9 @@ const BACK_DESTINATIONS: readonly string[] = [
 export function safeInternalHref(value: unknown): string | null {
   if (typeof value !== 'string' || !value.startsWith('/')) return null;
   if (value.startsWith('//') || value.includes('\\')) return null;
-  if (/%2f|%5c/i.test(value)) return null;
+  // A queue may itself link back to a report. Encoded slashes in query values
+  // never participate in path matching. Each destination is checked on use.
+  if (/%2f|%5c/i.test(value.split(/[?#]/, 1)[0])) return null;
   let parsed: URL;
   try {
     parsed = new URL(value, 'http://internal.invalid');

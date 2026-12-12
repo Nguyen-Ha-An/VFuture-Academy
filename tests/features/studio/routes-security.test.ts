@@ -235,7 +235,7 @@ describe('Studio course creation validation wiring', () => {
       defaultLanguage: 'vi',
       pathway: 'core-future-skills',
       level: 'foundation',
-    }, actor);
+    }, actor, undefined, { actor, scope: { kind: 'central' } });
   });
 });
 
@@ -384,7 +384,7 @@ describe('simplified Studio route wiring', () => {
       'content-type': 'application/json',
     }));
     expect(mocks.requirePermission).toHaveBeenCalledWith('course.create');
-    expect(mocks.importNewCourse).toHaveBeenCalledWith('{}', actor);
+    expect(mocks.importNewCourse).toHaveBeenCalledWith('{}', actor, undefined, { actor, scope: { kind: 'central' } });
   });
 
   it('returns a reader projection of one immutable workspace under course.read permission', async () => {

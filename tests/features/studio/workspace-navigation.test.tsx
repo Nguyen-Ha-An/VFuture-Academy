@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ValidationReport } from '@/content-engine/diagnostics';
 import { FIXTURES } from '@/content-engine/fixtures';
@@ -19,16 +19,15 @@ vi.mock('@/features/studio/ui/PreviewPane', () => ({ PreviewPane: () => null }))
 vi.mock('@/features/studio/ui/ImportDialog', () => ({ ImportDialog: () => null }));
 vi.mock('@/features/studio/ui/VersionsDrawer', () => ({ VersionsDrawer: () => null }));
 
+import { renderJsonWorkspace } from './workspace-test-tools';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
 const messages = staffUiTestMessages(enMessages, 'en');
 
 const draft: WorkspaceDraft = { id: 'draft-1', courseId: 'minimal', manifest: FIXTURES.minimal.manifest, items: FIXTURES.minimal.items, baseVersionId: null, checklist: {}, updatedAt: '2026-09-05T07:00:00.000Z' };
 const report: ValidationReport = { ok: true, errors: [], warnings: [], summary: { modules: 1, items: { lesson: 1, exam: 0, assignment: 1 }, blocks: 1, questions: {}, totalPoints: 0, languages: ['en'] } };
-const renderWorkspace = () => render(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} workflowEnabled={false} /></NextIntlClientProvider>);
+const renderWorkspace = () => renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} workflowEnabled={false} /></NextIntlClientProvider>);
 
-// These contracts exercise manual JSON editing; the Canvas default is visual.
-beforeEach(() => { window.localStorage.setItem('academy.canvas.editor-mode', 'json'); });
 afterEach(() => { cleanup(); mocks.router.push.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Studio workspace navigation', () => {

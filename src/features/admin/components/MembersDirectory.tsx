@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import "@/features/admin/ui/admin.css";
 import Link from "next/link";
 import { AccountControls } from "./AccountControls";
@@ -14,7 +15,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 
-import { GraduationCap, Mail, SearchIcon, UserPlus, Users, UserX } from "lucide-react";
+import { SearchIcon, UserPlus } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CanvasButton as Button, CanvasTextInput, CanvasSelect, CanvasTable, CanvasResponsive } from "@/features/canvas/ui";
@@ -34,21 +35,19 @@ import type {
   ManagedInvitation,
   MemberPage,
 } from "@/features/admin/management-contracts";
-import type { MemberStats } from "@/features/admin/member-stats";
 import {
   DataCard,
   DataPagination,
   EmptyState,
   RowActions,
-  StatCard,
-  StatGrid,
   StatusBadge,
-  type StatCardProps,
 } from "@/features/staff-ui/components";
 import { StaffPageHeader } from "@/features/workspace/ui/StaffPageHeader";
 import type { AdminScope } from "@/lib/admin-scope";
 import {
+  ConfirmationDialog,
   ErrorState,
+  ManagementRequestError,
   RequestStatus,
   responseData,
   scopedUrl,
@@ -60,7 +59,7 @@ import {
 
 type Filters = { query: string; status: string; roleId: string; kind: string };
 
-/** `?invite=1` (the admin overview's "Invite member" action) opens the invite sheet once. */
+/** `?invite=1` (the command menu’s "Invite member" action) opens the invite sheet once. */
 const INVITE_PARAM = "invite";
 
 function dropInviteParam() {
@@ -152,17 +151,16 @@ function memberDetailsUrl(
 export function MembersDirectory({
   scope,
   actorId,
-  stats,
 }: {
   scope: AdminScope;
   actorId?: string;
-  /** Server-read KPI row (member-stats.ts); omitted in harnesses, where no row renders. */
-  stats?: MemberStats;
 }) {
   const t = useTranslations("memberAdmin");
   const tm = useTranslations("staffUi.admin.members");
   const searchParams = useSearchParams();
   const searchKey = searchParams?.toString() ?? "";
+  const invitationId = searchParams?.get("invitationId") || null;
+  const showInvitations = Boolean(invitationId) || searchParams?.get("tab") === "invitations";
   const initialFilters = useMemo(
     () => filtersFromSearch(new URLSearchParams(searchKey)),
     [searchKey],
@@ -192,12 +190,14 @@ export function MembersDirectory({
   const [page, setPage] = useState<MemberPage | null>(null);
   const [options, setOptions] = useState<ManagementOptions | null>(null);
   const [invitations, setInvitations] = useState<ManagedInvitation[]>([]);
-  // Invites created or revoked on this page since the server counted pending invitations, so
-  // the KPI and the invitations card never disagree.
-  const [pendingDelta, setPendingDelta] = useState(0);
+  const [supportError, setSupportError] = useState(false);
+  const [supportLoading, setSupportLoading] = useState(true);
+  const [pending, setPending] = useState<{ action: "reissue" | "revoke"; invitation: ManagedInvitation } | null>(null);
+  const [mutationError, setMutationError] = useState("");
   const roleName = useRoleDisplayName();
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const retryRef = useRef({ page: initialPage, filters: initialFilters });
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -214,6 +214,7 @@ export function MembersDirectory({
 
   const loadMembers = useCallback(
     async (nextPage: number, nextFilters: Filters) => {
+      retryRef.current = { page: nextPage, filters: nextFilters };
       const nextRequestKey = memberRequestKey(
         nextFilters,
         nextPage,
@@ -228,7 +229,7 @@ export function MembersDirectory({
       setError(false);
       try {
         const result = await responseData<MemberPage>(
-          await fetch(
+          await staffFetch(
             urlFor("/api/v1/admin/users", {
               query: nextFilters.query,
               status: nextFilters.status,
@@ -262,33 +263,38 @@ export function MembersDirectory({
   );
 
   const loadSupportingData = useCallback(async () => {
+    setSupportError(false);
+    setSupportLoading(true);
     supportingRequestRef.current?.abort();
     const controller = new AbortController();
     supportingRequestRef.current = controller;
     try {
       const nextOptions = await responseData<ManagementOptions>(
-        await fetch(urlFor("/api/v1/admin/options"), {
+        await staffFetch(urlFor("/api/v1/admin/options"), {
           signal: controller.signal,
         }),
       );
       if (controller.signal.aborted) return;
       setOptions(nextOptions);
-      const nextInvitations = nextOptions.permissions.includes(
+      const nextInvitations = showInvitations && nextOptions.permissions.includes(
         "membership.manage",
       )
         ? await responseData<ManagedInvitation[]>(
-            await fetch(urlFor("/api/v1/admin/invitations"), {
+            await staffFetch(urlFor("/api/v1/admin/invitations", { invitationId }), {
               signal: controller.signal,
             }),
           )
         : [];
       if (!controller.signal.aborted) setInvitations(nextInvitations);
     } catch (caught) {
-      if ((caught as Error).name !== "AbortError") setError(true);
+      if ((caught as Error).name !== "AbortError" && !controller.signal.aborted) setSupportError(true);
+    } finally {
+      if (!controller.signal.aborted) setSupportLoading(false);
     }
-  }, [urlFor]);
+  }, [urlFor, showInvitations, invitationId]);
 
   useEffect(() => {
+    if (showInvitations) return;
     setFilters(initialFilters);
     setCommittedFilters(initialFilters);
     const nextRequestKey = memberRequestKey(
@@ -301,7 +307,7 @@ export function MembersDirectory({
       void loadMembers(initialPage, initialFilters);
     }
     return () => requestRef.current?.abort();
-  }, [actorId, initialFilters, initialPage, loadMembers, scope]);
+  }, [actorId, initialFilters, initialPage, loadMembers, scope, showInvitations]);
 
   useEffect(() => {
     void loadSupportingData();
@@ -321,14 +327,13 @@ export function MembersDirectory({
     invitationActionRef.current = "create";
     setInvitationAction("create");
     try {
-      const invitation = await postInvite({
+      const { inviteUrl, ...invitation } = await postInvite({
         email: String(values.get("email") ?? ""),
         branchId: String(values.get("branchId") ?? ""),
         roleId: String(values.get("roleId") ?? "") || null,
       });
       setInvitations((current) => [invitation, ...current]);
-      if (invitation.status === "pending") setPendingDelta((delta) => delta + 1);
-      setInviteUrl(invitation.inviteUrl);
+      setInviteUrl(inviteUrl);
       setInviteStatus(t("inviteCreated"));
       form.reset();
     } catch {
@@ -347,7 +352,7 @@ export function MembersDirectory({
     setInviteStatus("");
     setInviteUrl(null);
     return responseData<ManagedInvitation & { inviteUrl: string }>(
-      await fetch(urlFor("/api/v1/admin/invitations"), {
+      await staffFetch(urlFor("/api/v1/admin/invitations"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -355,68 +360,36 @@ export function MembersDirectory({
     );
   }
 
-  async function revokeInvitation(id: string) {
-    if (invitationActionRef.current) return;
-    invitationActionRef.current = id;
-    setInvitationAction(id);
-    try {
-      await responseData<{ revoked: true }>(
-        await fetch(
-          urlFor(`/api/v1/admin/invitations/${encodeURIComponent(id)}/revoke`),
-          { method: "POST" },
-        ),
-      );
-      const wasPending = invitations.find((invitation) => invitation.id === id)?.status === "pending";
-      setInvitations((current) =>
-        current.map((invitation) =>
-          invitation.id === id
-            ? { ...invitation, status: "revoked" }
-            : invitation,
-        ),
-      );
-      if (wasPending) setPendingDelta((delta) => delta - 1);
-    } catch {
-      setStatus(t("error"));
-    } finally {
-      invitationActionRef.current = null;
-      setInvitationAction(null);
-    }
-  }
-
-  async function reissueInvitation(invitation: ManagedInvitation) {
-    if (invitationActionRef.current) return;
+  async function confirmInvitation() {
+    if (!pending || invitationActionRef.current) return;
+    const { action, invitation } = pending;
     invitationActionRef.current = invitation.id;
     setInvitationAction(invitation.id);
-    setInviteUrl(null);
+    setMutationError("");
     setStatus("");
     try {
-      await responseData<{ revoked: true }>(
-        await fetch(
-          urlFor(
-            `/api/v1/admin/invitations/${encodeURIComponent(invitation.id)}/revoke`,
-          ),
-          { method: "POST" },
-        ),
+      const result = await responseData<{ revoked: true } | (ManagedInvitation & { inviteUrl: string })>(
+        await staffFetch(urlFor(`/api/v1/admin/invitations/${encodeURIComponent(invitation.id)}/${action}`), { method: "POST" }),
       );
-      setInvitations((current) =>
-        current.map((item) =>
-          item.id === invitation.id ? { ...item, status: "revoked" } : item,
-        ),
-      );
-      if (invitation.status === "pending") setPendingDelta((delta) => delta - 1);
-      const replacement = await postInvite({
-        email: invitation.email,
-        branchId: invitation.branchId,
-        roleId: invitation.roleId,
+      // The one-time URL lives only in the open sheet, never in the list or history.
+      let replacement: ManagedInvitation | undefined;
+      if ("inviteUrl" in result) {
+        const { inviteUrl, ...record } = result;
+        replacement = record;
+        setInviteUrl(inviteUrl);
+        setInviteStatus(t("inviteCreated"));
+        setInviteOpen(true);
+      } else {
+        setStatus(tm("revoked"));
+      }
+      setInvitations((current) => {
+        const updated = current.map((item) => item.id === invitation.id ? { ...item, status: "revoked" as const } : item);
+        return replacement ? [replacement, ...updated] : updated;
       });
-      setInvitations((current) => [replacement, ...current]);
-      if (replacement.status === "pending") setPendingDelta((delta) => delta + 1);
-      setInviteUrl(replacement.inviteUrl);
-      setInviteStatus(t("inviteCreated"));
-      // The fresh one-time link is shown where every invite link lives: the invite sheet.
-      setInviteOpen(true);
-    } catch {
-      setStatus(t("error"));
+      setPending(null);
+    } catch (caught) {
+      setMutationError(caught instanceof ManagementRequestError && caught.code === "REVISION_CONFLICT"
+        ? tm("invitationConflict") : t("error"));
     } finally {
       invitationActionRef.current = null;
       setInvitationAction(null);
@@ -434,6 +407,7 @@ export function MembersDirectory({
   }, [canInvite, inviteRequested]);
 
   function changeInviteOpen(next: boolean) {
+    if (!next && invitationActionRef.current) return;
     setInviteOpen(next);
     if (next) return;
     // A one-time link is shown once; closing the sheet forgets it.
@@ -443,28 +417,20 @@ export function MembersDirectory({
   }
 
   function copyEmail(email: string) {
+    if (!navigator.clipboard) { setStatus(t("error")); return; }
     void navigator.clipboard
-      ?.writeText(email)
+      .writeText(email)
       .then(() => setStatus(tm("emailCopied")))
       .catch(() => setStatus(t("error")));
   }
 
-  const statCards: (StatCardProps & { key: string })[] = [];
-  if (stats?.members !== undefined)
-    statCards.push({ key: "members", label: tm("stats.members"), value: stats.members, icon: Users });
-  if (stats?.learners !== undefined)
-    statCards.push({ key: "learners", label: tm("stats.learners"), value: stats.learners, icon: GraduationCap, href: stats.learners === null ? undefined : "/admin/users?memberKind=learner" });
-  if (stats?.suspended !== undefined)
-    statCards.push({ key: "suspended", label: tm("stats.suspended"), value: stats.suspended, icon: UserX, href: stats.suspended === null ? undefined : "/admin/users?memberStatus=suspended" });
-  if (stats?.pendingInvitations !== undefined)
-    statCards.push({
-      key: "pendingInvitations",
-      label: tm("stats.pendingInvitations"),
-      value: stats.pendingInvitations === null ? null : Math.max(0, stats.pendingInvitations + pendingDelta),
-      icon: Mail,
-      href: stats.pendingInvitations === null || !canInvite ? undefined : "#invitations",
-    });
-
+  const directoryQuery = new URLSearchParams(searchKey);
+  directoryQuery.delete("invitationId");
+  directoryQuery.delete("tab");
+  directoryQuery.delete(INVITE_PARAM);
+  const directoryHref = directoryQuery.size ? `/admin/users?${directoryQuery}` : "/admin/users";
+  directoryQuery.set("tab", "invitations");
+  const invitationsHref = `/admin/users?${directoryQuery}`;
   const currentPage = page?.page ?? 1;
   const filterForm = (
     <form
@@ -477,6 +443,7 @@ export function MembersDirectory({
           label={<span className="sr-only">{t("search")}</span>}
           renderBeforeInput={<SearchIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
           type="search"
+          maxLength={160}
           placeholder={tm("searchPlaceholder")}
           value={filters.query}
           onChange={(query) =>
@@ -528,24 +495,29 @@ export function MembersDirectory({
         title={t("title")}
         eyebrow={t("administration")}
         actions={
-          canInvite ? (
-            <Button onClick={() => setInviteOpen(true)}>
+          canInvite && !invitationId ? (
+            <Button disabled={!options?.branches.length || supportLoading} onClick={() => setInviteOpen(true)}>
               <UserPlus aria-hidden="true" />
               {t("inviteMember")}
             </Button>
           ) : null
         }
       />
-      {statCards.length ? (
-        <StatGrid aria-label={tm("stats.label")}>
-          {statCards.map(({ key, ...card }) => (
-            <StatCard key={key} {...card} />
-          ))}
-        </StatGrid>
+      {canInvite ? (
+        <nav className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border text-sm" aria-label={t("title")}>
+          <Link href={directoryHref} aria-current={!showInvitations ? "page" : undefined}
+            className="py-2 hover:underline aria-[current=page]:border-b-2 aria-[current=page]:border-current">{tm("directory")}</Link>
+          <Link href={invitationsHref} aria-current={showInvitations ? "page" : undefined}
+            className="py-2 hover:underline aria-[current=page]:border-b-2 aria-[current=page]:border-current">{invitationId ? tm("allInvitations") : t("invitations")}</Link>
+        </nav>
       ) : null}
+      {supportError ? <ErrorState onRetry={() => void loadSupportingData()} /> : null}
+      {showInvitations && supportLoading ? <RequestStatus>{t("loading")}</RequestStatus> : null}
+      {showInvitations && !supportLoading && !supportError && !canInvite ? <p role="alert">{tm("unavailable")}</p> : null}
+      {!showInvitations ? <>
       {error ? (
         <ErrorState
-          onRetry={() => void loadMembers(currentPage, committedFilters)}
+          onRetry={() => void loadMembers(retryRef.current.page, retryRef.current.filters)}
         />
       ) : null}
       {error && page?.items.length ? <p className="text-sm text-muted-foreground">{tm("previousResults")}</p> : null}
@@ -645,7 +617,7 @@ export function MembersDirectory({
         </CanvasTable>
           )}
         </CanvasResponsive>
-        {!loading && page?.items.length === 0 ? (
+        {!loading && !error && page?.items.length === 0 ? (
           <div className="p-6">
             <EmptyState title={t("empty")} />
             {Object.values(committedFilters).some(Boolean) ? <div className="mt-4 flex justify-center">
@@ -664,12 +636,14 @@ export function MembersDirectory({
         <RequestStatus>{status}</RequestStatus>
       )}
       {options?.azureAccountAdmin ? <AccountControls scope={scope} actorId={actorId} onChanged={() => loadMembers(currentPage, committedFilters)} /> : null}
-      {canInvite ? (
+      </> : null}
+      {canInvite && showInvitations && !supportLoading && !supportError ? <>
+        {status ? <RequestStatus>{status}</RequestStatus> : null}
         <DataCard
           id="invitations"
           className="canvas-panel"
           title={t("invitations")}
-          description={`${scopeLabel(scope, options?.branches ?? [])} · ${tm("invitationsDescription")}`}
+          description={invitationId ? undefined : `${scopeLabel(scope, options?.branches ?? [])} · ${tm("invitationsDescription")}`}
         >
           {invitations.length ? (
             <CanvasResponsive query={{ phone: { maxWidth: "39.99rem" }, tablet: { minWidth: "40rem", maxWidth: "47.99rem" }, desktop: { minWidth: "48rem" } }}
@@ -691,7 +665,12 @@ export function MembersDirectory({
                 {invitations.map((invitation) => (
                   <CanvasTable.Row key={invitation.id}>
                     <CanvasTable.Cell className="min-w-0 max-w-64 font-medium">
-                      <span className="block truncate" title={invitation.email}>{invitation.email}</span>
+                      <span className="block whitespace-normal [overflow-wrap:anywhere]">{invitation.email}</span>
+                      <span className="block whitespace-normal text-xs text-muted-foreground">
+                        {invitation.roleId ? roleName(invitation.roleId, options?.roles.find((role) => role.id === invitation.roleId)?.name ?? invitation.roleId) : t("noRole")}
+                      </span>
+                      {!responsive?.showSchool ? <span className="block whitespace-normal text-xs text-muted-foreground">{branchName(invitation.branchId)}</span> : null}
+                      {!responsive?.showStatus ? <span className="block whitespace-normal text-xs text-muted-foreground">{t("expires", { date: format.dateTime(new Date(invitation.expiresAt), { dateStyle: "medium" }) })}</span> : null}
                       {!responsive?.showStatus ? <span className="mt-2 block"><StatusBadge kind="invitation" value={invitation.status} /></span> : null}
                     </CanvasTable.Cell>
                     {responsive?.showSchool ? <CanvasTable.Cell className="hidden md:table-cell">{branchName(invitation.branchId)}</CanvasTable.Cell> : null}
@@ -702,17 +681,17 @@ export function MembersDirectory({
                       {format.dateTime(new Date(invitation.expiresAt), { dateStyle: "medium" })}
                     </CanvasTable.Cell> : null}
                     <CanvasTable.Cell className="text-right">
-                      {!responsive?.showStatus ? <span>
+                      {invitation.status === "accepted" || invitation.status === "revoked" ? null : !responsive?.showStatus ? <span>
                         <RowActions label={`${tm("invitationActions")}: ${invitation.email}`} items={[
-                          ...(invitation.status === "pending" ? [{ label: t("revoke"), disabled: invitationAction !== null, onSelect: () => revokeInvitation(invitation.id) }] : []),
-                          { label: t("reissue"), disabled: invitationAction !== null, onSelect: () => reissueInvitation(invitation) },
+                          ...(invitation.status === "pending" ? [{ label: t("revoke"), disabled: invitationAction !== null, onSelect: () => setPending({ action: "revoke", invitation }) }] : []),
+                          { label: t("reissue"), disabled: invitationAction !== null, onSelect: () => setPending({ action: "reissue", invitation }) },
                         ]} />
                       </span> : <span className="inline-flex flex-wrap justify-end gap-2">
                         {invitation.status === "pending" ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => void revokeInvitation(invitation.id)}
+                            onClick={() => setPending({ action: "revoke", invitation })}
                             disabled={invitationAction !== null}
                           >
                             {t("revoke")}
@@ -721,7 +700,7 @@ export function MembersDirectory({
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => void reissueInvitation(invitation)}
+                          onClick={() => setPending({ action: "reissue", invitation })}
                           disabled={invitationAction !== null}
                         >
                           {t("reissue")}
@@ -736,24 +715,36 @@ export function MembersDirectory({
             </CanvasResponsive>
           ) : (
             <div className="p-6">
-              <EmptyState title={tm("invitationsEmpty")} />
+              <EmptyState title={invitationId ? tm("unavailable") : tm("invitationsEmpty")} />
             </div>
           )}
         </DataCard>
-      ) : null}
+        {pending ? <ConfirmationDialog
+          open busy={invitationAction !== null}
+          title={t(pending.action)}
+          description={tm(pending.action === "reissue" ? "confirmReissue" : "confirmRevoke", {
+            email: pending.invitation.email, school: branchName(pending.invitation.branchId),
+          })}
+          onConfirm={() => void confirmInvitation()}
+          onCancel={() => { setPending(null); setMutationError(""); }}
+        >
+          {mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
+        </ConfirmationDialog> : null}
+      </> : null}
       {canInvite ? (
         <Sheet open={inviteOpen} onOpenChange={changeInviteOpen}>
-          <SheetContent closeLabel={tm("closeSheet")} className="w-full sm:max-w-md">
+          <SheetContent showCloseButton={!inviteUrl && invitationAction === null} closeLabel={tm("closeSheet")} className="w-full sm:max-w-md">
             <SheetHeader className="pr-12">
               <SheetTitle>{t("inviteMember")}</SheetTitle>
               <SheetDescription>{tm("inviteDescription")}</SheetDescription>
             </SheetHeader>
             <form onSubmit={createInvitation} className="flex min-h-0 flex-1 flex-col gap-4">
               <div className="grid gap-4 overflow-y-auto px-6">
-                <CanvasTextInput label={t("inviteEmail")} name="email" type="email" required autoComplete="off" />
+                {!inviteUrl ? <>
+                <CanvasTextInput label={t("inviteEmail")} maxLength={254} name="email" type="email" required autoComplete="off" />
                 <label className="grid gap-1.5 text-sm font-medium leading-normal">
                   {t("inviteSchool")}
-                  <NativeSelect
+                  <NativeSelect required
                     name="branchId"
                     wrapperClassName="w-full"
                     defaultValue={scope.kind === "branch" ? scope.branchId : options?.branches[0]?.id}
@@ -770,7 +761,7 @@ export function MembersDirectory({
                   <NativeSelect name="roleId" wrapperClassName="w-full">
                     <NativeSelectOption value="">{t("noRole")}</NativeSelectOption>
                     {options?.roles
-                      .filter((role) => role.scopeKind === "branch")
+                      .filter((role) => role.scopeKind === "branch" && !role.id.startsWith("legacy"))
                       .map((role) => (
                         <NativeSelectOption key={role.id} value={role.id}>
                           {role.builtIn ? roleName(role.id, role.name) : role.name}
@@ -778,7 +769,7 @@ export function MembersDirectory({
                       ))}
                   </NativeSelect>
                 </label>
-                {inviteUrl ? (
+                </> : (
                   <div className="grid gap-2 rounded-md border border-border bg-muted/50 p-3">
                     <p className="text-sm font-medium leading-normal">{tm("oneTimeLink")}</p>
                     <a href={inviteUrl} className="break-all text-sm leading-normal text-foreground underline underline-offset-4">
@@ -788,21 +779,26 @@ export function MembersDirectory({
                       variant="outline"
                       size="sm"
                       className="justify-self-start"
-                      onClick={() => void navigator.clipboard?.writeText(inviteUrl)}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(inviteUrl);
+                          setInviteStatus(tm("copied"));
+                        } catch { setInviteStatus(tm("copyManually")); }
+                      }}
                     >
                       {t("copyLink")}
                     </Button>
                   </div>
-                ) : null}
+                )}
                 <RequestStatus>{inviteStatus}</RequestStatus>
               </div>
-              <SheetFooter className="flex-row justify-end">
+              <SheetFooter className="flex-row flex-wrap justify-end">
                 <SheetClose asChild>
-                  <Button variant="outline">{t("cancel")}</Button>
+                  <Button variant="outline" disabled={invitationAction !== null}>{inviteUrl ? tm("closeSheet") : t("cancel")}</Button>
                 </SheetClose>
-                <Button type="submit" disabled={invitationAction !== null}>
+                {!inviteUrl ? <Button type="submit" disabled={invitationAction !== null || !options?.branches.length}>
                   {invitationAction === "create" ? t("loading") : t("sendInvite")}
-                </Button>
+                </Button> : null}
               </SheetFooter>
             </form>
           </SheetContent>

@@ -47,7 +47,7 @@ describe('certificate service', () => {
     expect(pdf.byteLength).toBeGreaterThan(1_000);
   });
 
-  it('retries a colliding serial and records a certificate with the required format', async () => {
+  it.each(['AI Foundations', { vi: 'Nhap mon AI', en: 'AI Foundations' }])('issues after a serial collision with plain or localized title %j', async (title) => {
     const database = new SupabaseStub({
       certificates: [
         successful(null),
@@ -57,7 +57,7 @@ describe('certificate service', () => {
       ],
       profiles: [successful({ display_name: 'Nguyen An', locale: 'en' })],
       course_version_outline: [successful({
-        meta: { title: { vi: 'Nhap mon AI', en: 'AI Foundations' } },
+        meta: { title },
         default_language: 'vi',
       })],
       media_assets: [successful({ id: 'asset-certificate-1' })],

@@ -120,6 +120,15 @@ describe('learner coursework read models', () => {
     await expect(createCourseworkReadService(selected).tasks(actor, { courseId: 'course-a' })).rejects.toMatchObject({ status: 403, code: 'MEMBERSHIP_SUSPENDED' });
   });
 
+  it('returns released feedback-only decisions without a numeric score or failure', async () => {
+    const db = database({ assignment_submissions: [successful([
+      { id: 'decision', item_id: 'assignment-a', block_id: null, grades: { released: true, total_points: 0,
+        max_points: 0, passed: false, decision: 'approved', graded_at: '2026-11-04T12:00:00Z' } },
+    ])] });
+    const results = await createCourseworkReadService(db).results(actor);
+    expect(results).toMatchObject([{ id: 'decision', status: 'approved', points: null, maxPoints: null, passed: null, percent: null }]);
+  });
+
   it('shows recorded scores only under assignment release and exam result-availability or pinned legacy policy', async () => {
     const exam = (id: string, overrides = {}) => ({ id, item_id: 'exam-a', status: 'graded', points: 8, max_points: 10, percent: 80,
       submitted_at: '2026-11-04T00:00:00Z', result_available_at: null, released_at: null,

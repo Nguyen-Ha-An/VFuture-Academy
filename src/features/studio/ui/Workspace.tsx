@@ -1,11 +1,12 @@
 "use client";
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { StudioNotebookEntry } from '@/features/notebooks/ui/StudioNotebookEntry';
 
 import Link from 'next/link';
-import { ArrowLeft, ClipboardCheck, Download, Ellipsis, FilePlus2, ListTree, Save } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, Download, FileJson2, FilePlus2, ListTree, Save } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { CanvasButton as Button, CanvasTabs } from '@/features/canvas/ui';
+import { CanvasButton as Button } from '@/features/canvas/ui';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ContentWorkflowPanel, type BeforeSubmitResult, type ContentWorkflow } from '@/features/content-review/ContentWorkflowPanel';
 import { contentStage } from '@/features/content-review/lifecycle';
@@ -28,6 +29,7 @@ import { record, workspaceIsDirty, type WorkspaceDraft, type WorkspaceSnapshot }
 import { useWorkspaceDraft } from './useWorkspaceDraft';
 import { useLocalRecovery } from './useLocalRecovery';
 import { useUnsavedChanges } from './useUnsavedChanges';
+import { CourseAdvancedTools } from './CourseAdvancedTools';
 import { Outline } from './Outline';
 import { JsonEditor } from './JsonEditor';
 import { VisualEditor } from './VisualEditor';
@@ -40,6 +42,7 @@ import { readApiData, workspaceIssueReport } from './client';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
 import { STAGE_TONES } from './home/stages';
 import { workspaceSavedTime } from '../saved-time';
+import type { CourseCreationTarget } from '../course-creation';
 
 export type { WorkspaceDraft } from '../workspace-state';
 
@@ -55,8 +58,9 @@ function localSaveText(locale: Locale, key: 'reconciling' | 'error' | 'check'): 
   return key === 'reconciling' ? 'Checking saved version…' : key === 'check' ? 'Check saved version' : 'Not saved. Your changes are retained.';
 }
 
-export function Workspace({ initialDraft, initialReport, readOnly = false, canCreate = false, accountId = 'unknown', scopeKey = 'central', recoveryStorage, recoveryClaim, recoveryDebounceMs, workflowEnabled = true }: {
+export function Workspace({ initialDraft, initialReport, readOnly = false, canCreate = false, creationTarget, accountId = 'unknown', scopeKey = 'central', recoveryStorage, recoveryClaim, recoveryDebounceMs, workflowEnabled = true }: {
   initialDraft: WorkspaceDraft; initialReport: ValidationReport; readOnly?: boolean; canCreate?: boolean;
+  creationTarget?: CourseCreationTarget;
   /** Recovery records are keyed by account and permission scope; both come from the server page. */
   accountId?: string; scopeKey?: string;
   /** Injection points for tests; production uses IndexedDB and the real tab handshake. */
@@ -120,13 +124,6 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
       previousFocus?.focus({ preventScroll: true });
     };
   }, [previewExpanded]);
-  useEffect(() => {
-    try { const saved = window.localStorage.getItem('academy.canvas.editor-mode'); if (saved === 'visual' || saved === 'json') setEditorMode(saved); } catch { /* Storage is optional; the editor remains usable. */ }
-  }, []);
-  const chooseEditorMode = (mode: 'visual' | 'json') => {
-    setEditorMode(mode);
-    try { window.localStorage.setItem('academy.canvas.editor-mode', mode); } catch { /* Private browsing may reject preferences. */ }
-  };
   const [treeOpen, setTreeOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
@@ -216,7 +213,7 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
   const openDiagnostic = (diagnostic: Diagnostic, range = diagnostic.range) => {
     const ref = refOf(diagnostic);
     select(ref, range ?? pointerToRange(parseJsonDocument(state.sources[refKey(ref)] ?? '', ref), diagnostic.path));
-    setTab('editor'); chooseEditorMode('json');
+    setTab('editor'); setEditorMode('json');
   };
   const apply = (snapshot: WorkspaceSnapshot) => {
     if (!workspace.replace(snapshot)) return false;
@@ -231,18 +228,23 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
     if (typeof id === 'string') setSelectedRef(itemRef(id));
   };
   const applySources = (sources: Record<string, string>) => {
-    if (!workspace.restoreSources(sources)) return;
+    if (!workspace.restoreSources(sources)) return false;
     setSelectedRef(COURSE_REF); setMenuOpen(false);
     setReport({ value: { ok: true, errors: [], warnings: [], summary: emptySummary() }, revision: null });
+    return true;
   };
   const validateForReview = async (): Promise<{ report: ValidationReport } | { error: string }> => {
     if (workspaceIsDirty(workspace.current.current)) return { error: t('saveBeforePublish') };
+    const snapshot = workspace.current.current;
+    const revision = sourcesRevision(snapshot.sources);
     setActionError(null);
     try {
-      const next = await readApiData<ValidationReport>(await fetch(`/api/v1/studio/courses/${encodeURIComponent(state.courseId)}/draft/validate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ publish: true }) }));
-      // Review only starts from a clean draft, so the report belongs to exactly
-      // the text on screen at this moment.
-      const revision = sourcesRevision(workspace.current.current.sources);
+      const next = await readApiData<ValidationReport>(await staffFetch(`/api/v1/studio/courses/${encodeURIComponent(state.courseId)}/draft/validate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ publish: true }) }));
+      // The author may have edited or saved again while publication checks ran.
+      const current = workspace.current.current;
+      if (current.updatedAt !== snapshot.updatedAt || sourcesRevision(current.sources) !== revision || workspaceIsDirty(current)) {
+        return { error: t('saveBeforePublish') };
+      }
       setReport({ value: next, revision }); return { report: next };
     } catch { return { error: t('validationFailed') }; }
   };
@@ -282,6 +284,7 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
   const mutationMessage = workspace.mutation
     ? t(`mutation.${workspace.mutation.code}`, { id: refLabel(workspace.mutation.ref) })
     : null;
+  const visualLabel = locale === 'vi' ? 'Trình soạn trực quan' : 'Visual editor';
   const outline = <Outline manifest={state.manifest} items={state.items} selectedRef={selectedRef} onSelect={ref => select(ref)} report={displayReport} onManifestChange={workspace.changeManifest} reservedItemIds={itemIds} readOnly={editingBlocked} />;
   const readinessItem = (item: PublishCheckResult): ReadinessItem => ({
     id: item.key,
@@ -298,20 +301,24 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
     : workspace.dirty ? t('unsaved')
     : workspace.savedAt ? `${t('saved')} · ${workspaceSavedTime(workspace.savedAt, locale)}` : t('saved');
 
-  return <div className="canvas-page canvas-editor-workspace flex min-h-0 min-w-0 flex-col">
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+  return <div className="canvas-page canvas-editor-workspace flex min-h-0 min-w-0 flex-col overflow-y-auto [overflow-wrap:anywhere]">
+    <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
       <div className="flex min-w-0 items-center gap-3"><Link href={routes.studio.courses()} aria-label={t('back')} className="grid size-9 shrink-0 place-items-center rounded-md border border-border hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><ArrowLeft className="size-4" /></Link><div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><h1 tabIndex={-1} className="truncate text-lg font-semibold leading-snug tracking-tight sm:text-xl">{title}</h1>{stage ? <StatusBadge kind="content" value={stage} tone={STAGE_TONES[stage]} label={header(`stages.${stage}`)} className="shrink-0" /> : null}</div><p role="status" className="mt-1 text-xs leading-snug text-muted-foreground">{readOnly ? t('readOnly') : saveLabel}</p></div></div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => setReadinessOpen(true)} aria-haspopup="dialog" className="tabular-nums"><ClipboardCheck aria-hidden="true" />{header('readiness.button', { done: readiness.passing, total: readiness.total })}</Button>
-        {!readOnly && selectedRef.kind === 'item' ? <StudioNotebookEntry courseId={state.courseId} itemId={selectedRef.id} document={state.items[selectedRef.id]} disabled={workspace.dirty || savePending || reloading} /> : null}
-        {!readOnly ? <div className="flex items-center gap-2"><Button onClick={() => void workspace.save()} disabled={!workspace.dirty || savePending || reloading || workspace.status === 'conflict' || workspace.status === 'uncertain'}><Save aria-hidden="true" />{t(savePending ? 'saving' : 'save')}</Button>{workspace.error ? <span aria-live="polite" className="max-w-56 text-xs leading-snug text-warning-foreground">{localSaveText(locale, 'error')}</span> : null}</div> : null}
-        <div className="relative"><Button variant="outline" size="icon" aria-label={t('more')} aria-expanded={menuOpen} aria-controls="workspace-more" onClick={() => setMenuOpen(value => !value)}><Ellipsis aria-hidden="true" className="size-5" /></Button>
-          {menuOpen ? <div id="workspace-more" className="absolute right-0 top-11 z-40 flex w-64 flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-popover-foreground" onKeyDown={event => { if (event.key === 'Escape') setMenuOpen(false); }}>
-            {!readOnly ? <ImportDialog courseId={state.courseId} manifest={state.manifest} items={state.items} canCreate={canCreate} disabled={savePending || reloading} beforeReplace={guard.requestLeave} onApply={apply} onApplyItem={applyItem} onApplySources={applySources} /> : null}
-            <Button variant="secondary" onClick={exportCurrent} className="justify-start"><Download aria-hidden="true" />{t(workspace.payload ? 'export' : 'exportSources')}</Button>
-            <VersionsDrawer courseId={state.courseId} refreshKey={versionsRevision} readOnly={readOnly} disabled={savePending || reloading} restoreDisabled={editingBlocked} beforeRestore={guard.requestLeave} onRestored={apply} />
-          </div> : null}
-        </div>
+        {!readOnly && selectedRef.kind === 'item' ? <StudioNotebookEntry courseId={state.courseId} itemId={selectedRef.id} document={state.items[selectedRef.id]} disabled={editingBlocked || workspace.dirty || savePending} /> : null}
+        {!readOnly ? <div className="flex flex-wrap items-center gap-2"><Button onClick={() => void workspace.save()} disabled={editingBlocked || !workspace.dirty || savePending || workspace.status === 'conflict' || workspace.status === 'uncertain'}><Save aria-hidden="true" />{t(savePending ? 'saving' : 'save')}</Button>{workspace.error ? <span aria-live="polite" className="max-w-56 text-xs leading-snug text-warning-foreground">{localSaveText(locale, 'error')}</span> : null}</div> : null}
+        <CourseAdvancedTools open={menuOpen} onOpenChange={setMenuOpen}>
+          <Button variant="outline" onClick={() => {
+            setFocusRange(undefined);
+            setTab('editor');
+            setEditorMode('json');
+            setMenuOpen(false);
+          }}><FileJson2 aria-hidden="true" />{locale === 'vi' ? 'Trình soạn JSON' : 'JSON editor'}</Button>
+          {!readOnly ? <ImportDialog courseId={state.courseId} manifest={state.manifest} items={state.items} canCreate={canCreate} creationTarget={creationTarget} disabled={editingBlocked || savePending} beforeReplace={guard.requestLeave} onApply={apply} onApplyItem={applyItem} onApplySources={applySources} /> : null}
+          <Button variant="secondary" onClick={exportCurrent}><Download aria-hidden="true" />{t(workspace.payload ? 'export' : 'exportSources')}</Button>
+          <VersionsDrawer courseId={state.courseId} refreshKey={versionsRevision} readOnly={readOnly} disabled={savePending || reloading} restoreDisabled={editingBlocked} beforeRestore={guard.requestLeave} onRestored={apply} />
+        </CourseAdvancedTools>
       </div>
     </header>
     {!readOnly && workflowEnabled ? <ContentWorkflowPanel
@@ -322,7 +329,7 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
       refreshKey={state.updatedAt ?? undefined}
       onLockChange={setWorkflowLocked}
       onWorkflowChange={onWorkflowChange}
-      className="mt-3 rounded-lg border border-border bg-card p-3"
+      className="mt-2 rounded-lg border border-border bg-card p-2"
     /> : null}
     <RecoveryBanner
       candidate={recovery.candidate}
@@ -330,7 +337,13 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
       readOnly={readOnly}
       busy={savePending || reloading}
       dirty={workspace.dirty}
-      onRestore={() => { if (recovery.candidate) { applySources(recovery.candidate.record.sources); recovery.dismiss(); setNotice(t('recoveryRestored')); } }}
+      restoreDisabled={editingBlocked}
+      onRestore={() => {
+        if (recovery.candidate && applySources(recovery.candidate.record.sources)) {
+          recovery.dismiss();
+          setNotice(t('recoveryRestored'));
+        }
+      }}
       onDownload={() => { if (recovery.candidate) downloadJson(`${state.courseId}-recovered-sources.json`, toRecoveryExport(recovery.candidate.record)); }}
       onDiscard={() => { void recovery.discard(); }}
       onDismiss={recovery.dismiss}
@@ -345,10 +358,14 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
         : workspace.error === 'SAVE_UNCERTAIN' ? t('saveUncertain')
         : workspace.status === 'conflict' ? t('conflictDescription') : t('saveFailed'))}</p>
       {workspace.issues.length ? <ul className="mt-2 list-disc pl-5 text-xs">{displayReport.errors.map((diagnostic, index) => <li key={`${refKey(refOf(diagnostic))}-${diagnostic.path}-${index}`}>{diagnostic.message[locale]}</li>)}</ul> : null}
-      {workspace.status === 'conflict' || workspace.status === 'uncertain' ? <div className="mt-2 flex gap-2"><Button variant="secondary" onClick={exportCurrent}>{t('exportSources')}</Button>{workspace.status === 'uncertain' ? <Button onClick={() => void workspace.reconcile()}>{localSaveText(locale, 'check')}</Button> : null}<Button onClick={() => { if (window.confirm(t('reloadConfirm'))) { setReloading(true); void workspace.reload().finally(() => setReloading(false)); } }}>{t('reload')}</Button></div> : null}
+      {workspace.status === 'conflict' || workspace.status === 'uncertain' ? <div className="mt-2 flex flex-wrap gap-2"><Button variant="secondary" onClick={exportCurrent}>{t('exportSources')}</Button>{workspace.status === 'uncertain' ? <Button onClick={() => void workspace.reconcile()}>{localSaveText(locale, 'check')}</Button> : null}<Button onClick={() => { if (window.confirm(t('reloadConfirm'))) { setReloading(true); void workspace.reload().finally(() => setReloading(false)); } }}>{t('reload')}</Button></div> : null}
     </div> : null}
     {notice ? <p role="status" className="mt-2 text-sm text-success-foreground">{notice}</p> : null}
-    <div className="canvas-toolbar my-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="canvas-toolbar my-2 flex flex-wrap items-center justify-between gap-2">
+      {editorMode === 'json' ? <Button variant="secondary" onClick={() => {
+        setTab('editor');
+        setEditorMode('visual');
+      }}>{visualLabel}</Button> : null}
       <span className="xl:hidden"><Button variant="secondary" onClick={() => setTreeOpen(true)}><ListTree aria-hidden="true" />{t('contents')}</Button></span>
       <span className="xl:hidden"><Button variant={tab === 'preview' ? 'secondary' : 'ghost'} aria-pressed={tab === 'preview'} onClick={() => setTab(tab === 'preview' ? 'editor' : 'preview')}>{tab === 'preview' ? locale === 'vi' ? 'Soạn thảo' : 'Editor' : t('preview')}</Button></span>
       <span className="hidden xl:block"><Button variant="outline" aria-expanded={previewOpen} aria-controls="studio-preview" onClick={() => setPreviewOpen(value => !value)}>{locale === 'vi' ? previewOpen ? 'Ẩn xem trước' : 'Hiện xem trước' : previewOpen ? 'Hide preview' : 'Show preview'}</Button></span>
@@ -356,20 +373,21 @@ export function Workspace({ initialDraft, initialReport, readOnly = false, canCr
     </div>
     <div className={cn('canvas-editor-panes min-h-0 flex-1 overflow-hidden rounded-lg border border-border xl:grid', previewOpen ? 'xl:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)]' : 'xl:grid-cols-[220px_minmax(0,1fr)]')}>
       <aside className="hidden min-h-0 border-r border-border bg-card xl:block">{outline}</aside>
-      <section id="studio-editor" aria-label={editorMode === 'visual' ? locale === 'vi' ? 'Trực quan' : 'Visual' : t('json')} className={cn('min-h-0 min-w-0 flex-col border-r border-border xl:flex', tab === 'editor' ? 'flex' : 'hidden')}>
+      <section id="studio-editor" aria-label={editorMode === 'visual' ? visualLabel : t('json')} className={cn('min-h-0 min-w-0 flex-col border-r border-border xl:flex', tab === 'editor' ? 'flex' : 'hidden')}>
         {selectedIsMissing ? <div className="border-b border-border bg-muted px-4 py-3 text-sm">
           <p>{t('missingDocument', { id: selectedRef.kind === 'item' ? selectedRef.id : '' })}</p>
           {!editingBlocked ? <Button className="mt-2" onClick={() => { if (selectedRef.kind === 'item') workspace.materialize(selectedRef.id); }}><FilePlus2 aria-hidden="true" />{t('createStarter')}</Button> : null}
         </div> : null}
         <div id="workspace-editor" className="min-h-0 flex-1 overflow-auto">
-          <CanvasTabs fixHeight="100%" minHeight="0" screenReaderLabel={locale === 'vi' ? 'Chế độ soạn thảo' : 'Editor mode'} onRequestTabChange={(_event, { index }) => chooseEditorMode(index === 0 ? 'visual' : 'json')}>
-            <CanvasTabs.Panel renderTitle={locale === 'vi' ? 'Trực quan' : 'Visual'} isSelected={editorMode === 'visual'} padding="0"><VisualEditor key={selectedKey} source={source} docRef={selectedRef} locale={locale} defaultLanguage={defaultLanguage} readOnly={editingBlocked || selectedIsMissing} onChange={(value, expectedSource) => {
-            const currentSource = workspace.current.current.sources[selectedKey] ?? '';
-            const next = visualSourceChange(currentSource, expectedSource, selectedRef, value);
-            if (next !== null) workspace.changeSource(selectedRef, next, true);
-          }} /></CanvasTabs.Panel>
-            <CanvasTabs.Panel renderTitle="JSON" isSelected={editorMode === 'json'} padding="0"><JsonEditor source={source} docRef={selectedRef} diagnostics={displayReport.errors.concat(displayReport.warnings)} locale={locale} saveState={workspace.status} focusRange={focusRange} readOnly={editingBlocked || selectedIsMissing} onChange={text => workspace.changeSource(selectedRef, text)} /></CanvasTabs.Panel>
-          </CanvasTabs>
+          {editorMode === 'visual' ? (
+            <VisualEditor key={selectedKey} source={source} docRef={selectedRef} locale={locale} defaultLanguage={defaultLanguage} readOnly={editingBlocked || selectedIsMissing} onChange={(value, expectedSource) => {
+              const currentSource = workspace.current.current.sources[selectedKey] ?? '';
+              const next = visualSourceChange(currentSource, expectedSource, selectedRef, value);
+              if (next !== null) workspace.changeSource(selectedRef, next, true);
+            }} />
+          ) : (
+            <JsonEditor source={source} docRef={selectedRef} diagnostics={displayReport.errors.concat(displayReport.warnings)} locale={locale} saveState={workspace.status} focusRange={focusRange} readOnly={editingBlocked || selectedIsMissing} onChange={text => workspace.changeSource(selectedRef, text)} />
+          )}
         </div>
         <details className="max-h-48 shrink-0 overflow-auto border-t border-border bg-card"><summary className="cursor-pointer px-4 py-3 text-xs font-medium">{t('diagnostics', { errors: displayReport.errors.length, warnings: displayReport.warnings.length })}</summary><ul className="space-y-1 px-3 pb-3">{[...displayReport.errors, ...displayReport.warnings].map((diagnostic, index) => <li key={`${refKey(refOf(diagnostic))}-${diagnostic.path}-${index}`}><button type="button" className="w-full rounded px-2 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => openDiagnostic(diagnostic)}><span className="font-mono text-muted-foreground">{refLabel(refOf(diagnostic))}</span> · {diagnostic.message[locale]}</button></li>)}</ul></details>
       </section>

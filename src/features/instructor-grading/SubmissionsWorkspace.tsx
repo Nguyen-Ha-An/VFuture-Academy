@@ -1,4 +1,5 @@
 'use client';
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { NotebookSubmissionPreview } from '@/features/notebooks/ui/NotebookSubmissionPreview';
 
 import { Eye, FileText, Inbox, ListFilter, LoaderCircle, X } from 'lucide-react';
@@ -153,9 +154,9 @@ export function normalizeSubmissionRows(
         feedback: camelGrade.feedback as LocalizedLabel,
         decision: camelGrade.decision,
         released: camelGrade.released,
-        passed: camelGrade.passed === true,
-        totalPoints: Number(camelGrade.totalPoints ?? 0),
-        maxPoints: Number(camelGrade.maxPoints ?? 0),
+        ...(typeof camelGrade.passed === 'boolean' ? { passed: camelGrade.passed } : {}),
+        ...(typeof camelGrade.totalPoints === 'number' ? { totalPoints: camelGrade.totalPoints } : {}),
+        ...(typeof camelGrade.maxPoints === 'number' ? { maxPoints: camelGrade.maxPoints } : {}),
         gradedAt: String(camelGrade.gradedAt ?? ''),
       } satisfies SubmissionGrade
       : latestGrade(row.grades);
@@ -531,7 +532,7 @@ export function SubmissionsWorkspace({
   const assignmentLabels = assignmentOptionLabels(assignmentChoices, titles, { item: home('unknownItem'), course: home('unknownCourse') });
 
   async function readPage(cursor?: string): Promise<SubmissionQueuePage> {
-    const data = await readApiData<unknown>(await fetch(`/api/v1/studio/submissions?${submissionQueueParams(filter, cursor)}`));
+    const data = await readApiData<unknown>(await staffFetch(`/api/v1/studio/submissions?${submissionQueueParams(filter, cursor)}`));
     const page = record(data);
     if (!page || !Array.isArray(page.items) || (page.nextCursor !== null && typeof page.nextCursor !== 'string')) {
       throw new Error('Invalid submission queue response');
@@ -550,7 +551,7 @@ export function SubmissionsWorkspace({
     setError(null);
     setItems([]);
     setNextCursor(null);
-    void fetch(`/api/v1/studio/submissions?${firstPageQuery}`, { signal: controller.signal })
+    void staffFetch(`/api/v1/studio/submissions?${firstPageQuery}`, { signal: controller.signal })
       .then((response) => readApiData<unknown>(response))
       .then((data) => {
         if (queueGenerationRef.current !== requestGeneration) return;

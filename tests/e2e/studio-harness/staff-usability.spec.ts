@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './workspace-tools';
 import { expect, test } from '@playwright/test';
 import { compileCourse } from '../../../src/content-engine/compile';
 import { fixtureResolver } from '../../../src/content-engine/fixtures';
@@ -44,7 +45,7 @@ for (const width of [390, 820, 1440, 1920]) {
     });
     await page.goto('/studio/courses/minimal?uiv2=1&lang=en');
     await expect(page.locator('#studio-preview h3')).toHaveCount(1);
-    await page.getByRole('tab', { name: 'JSON', exact: true }).click();
+    await openWorkspaceJson(page);
     const editor = page.locator('.cm-content');
     await expect(editor).toBeVisible();
     await editor.click();

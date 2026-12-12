@@ -9,3 +9,15 @@
 .studio-visual-editor summary {
   line-height: 1.5;
 }
+
+/* Keep the content reachable when workflow feedback, recovery or zoom fills the available height. */
+.canvas-editor-workspace .canvas-editor-panes {
+  min-height: min(48dvh, 21rem);
+}
+.canvas-editor-workspace #workspace-editor {
+  overscroll-behavior: contain;
+}
+.studio-visual-editor :is(legend, summary, details, button) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
@@ -44,7 +45,7 @@ export function AnalyticsDashboard({
     activeBranchRef.current = branchId;
     setStatus(t('loading'));
     try {
-      const result = await responseData<BranchAnalytics>(await fetch(`/api/v1/studio/analytics/branch/${encodeURIComponent(branchId)}`));
+      const result = await responseData<BranchAnalytics>(await staffFetch(`/api/v1/studio/analytics/branch/${encodeURIComponent(branchId)}`));
       if (requestGenerationRef.current !== generation) return;
       setData(result);
       setStatus('');

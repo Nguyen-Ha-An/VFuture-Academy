@@ -10,6 +10,8 @@ import { can, effectivePermissions } from "@/lib/permissions";
 import { ADMIN_SCOPE_COOKIE } from "@/lib/admin-scope";
 import { routes } from "@/lib/routes";
 import { SchoolDetailView, type SchoolDetailStat } from "../SchoolDetailView";
+import { TeachingCourseId } from "@/features/teaching/assignment-contracts";
+import { canManageSchoolTeachers } from "@/features/teaching/teacher-summaries";
 import { CourseTeachersManager } from "@/features/teaching/ui/CourseTeachersManager";
 import { schoolMembers, schoolOverview } from "../data";
 
@@ -23,9 +25,9 @@ export default async function BranchPage({
   searchParams,
 }: {
   params: Promise<{ branchId: string }>;
-  searchParams: Promise<{ tab?: string; page?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; courseId?: string }>;
 }) {
-  const [context, { branchId: raw }, { tab: rawTab, page: rawPage }, t, to, format] = await Promise.all([
+  const [context, { branchId: raw }, { tab: rawTab, page: rawPage, courseId: rawCourseId }, t, to, format] = await Promise.all([
     adminPageContext(),
     params,
     searchParams,
@@ -59,9 +61,11 @@ export default async function BranchPage({
     "overview",
     ...(can(context.actor, "member.read", scope) ? ["members", "staff"] : []),
     ...(can(context.actor, "content.read", scope) ? ["cms"] : []),
-    ...(can(context.actor, "teaching.assignment.manage", scope) ? ["courses"] : []),
+    ...(canManageSchoolTeachers(context.actor, branch.id) ? ["courses"] : []),
   ];
   const tab = tabs.includes(rawTab ?? "") ? rawTab! : "overview";
+  const courseId = TeachingCourseId.optional().safeParse(rawCourseId);
+  if (tab === "courses" && !courseId.success) notFound();
   const page = pageNumber(rawPage);
   const tabHref = (key: string, query: Record<string, string> = {}) =>
     routes.admin.branch(branch.id, { tab: key === "overview" ? undefined : key, ...query });
@@ -159,6 +163,7 @@ export default async function BranchPage({
       school={{ id: branch.id, name: branch.name, description: branch.city ? `${t("schools")} · ${branch.city}` : t("schools") }}
       tabs={viewTabs}
       tabsLabel={to("sections")}
+      teacherManagement={tabs.includes("courses") && tab !== "courses" ? { href: tabHref("courses"), label: t("manageTeachers") } : undefined}
       enter={enterNavigation ? { navigation: enterNavigation, label: t("enterSchool") } : undefined}
       stats={overview ? stats : undefined}
       unavailableLabel={to("unavailable")}
@@ -187,7 +192,7 @@ export default async function BranchPage({
               }
             : undefined
       }
-      content={tab === "courses" ? <CourseTeachersManager branchId={branch.id} locale={locale === "en" ? "en" : "vi"} /> : undefined}
+      content={tab === "courses" ? <CourseTeachersManager branchId={branch.id} courseId={courseId.data} locale={locale === "en" ? "en" : "vi"} /> : undefined}
       note={tab === "cms" ? to("cmsDescription") : undefined}
     />
   );

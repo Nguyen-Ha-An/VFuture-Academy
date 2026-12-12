@@ -71,6 +71,7 @@ import { WorkspaceApiError } from '@/features/studio/ui/client';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState({}, '', '/');
 });
 
 const branches: BranchOption[] = [
@@ -592,9 +593,11 @@ describe('exam release confirmation', () => {
       submittedAt: '2026-09-03T04:00:00.000Z', points: 2, maxPoints: 4, percent: 50,
       releasedAt: null, integrityEventCount: 0, pendingManualQuestions: [questionFixture()],
     };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      data: { attempts: [pending], skipped: { unassigned: 0 } },
-    }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json({ data: {
+      attempts: url.includes('status=graded') ? [] : [pending],
+      counts: { all: 1, pending_manual: 1, graded: 0, in_progress: 0, released: 0, releasable: 0 },
+      skipped: { unassigned: 0 },
+    } })));
 
     render(<ExamsWorkspace
       branches={[{ id: 'vinsmc', name: 'VinSMC' }]}
@@ -610,12 +613,12 @@ describe('exam release confirmation', () => {
     expect(await screen.findByText('Learner One')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'releaseAction' })).toBeDisabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Graded (0)' }));
-    expect(screen.getByText('No attempts in this state.')).toBeInTheDocument();
+    expect(await screen.findByText('No attempts in this state.')).toBeInTheDocument();
     expect(screen.queryByText('Learner One')).not.toBeInTheDocument();
     // Changing the work view neither grants release authority nor changes the server scope.
     expect(screen.getByRole('button', { name: 'releaseAction' })).toBeDisabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Waiting to grade (1)' }));
-    expect(screen.getByText('Learner One')).toBeInTheDocument();
+    expect(await screen.findByText('Learner One')).toBeInTheDocument();
   });
 
   it('uses the workspace API error code when release fails', async () => {
@@ -651,6 +654,45 @@ describe('exam release confirmation', () => {
 });
 
 describe('exam grading branch scope', () => {
+  it('pages beyond 50 attempts, resets paging on status change, and preserves the filtered return URL', async () => {
+    window.history.replaceState({}, '', '/grading/assessments?examStatus=pending_manual&examPage=2');
+    const fetchMock = vi.fn(async (url: string) => {
+      const params = new URL(url, window.location.origin).searchParams;
+      const status = params.get('status');
+      const page = params.get('page');
+      return Response.json({ data: {
+        attempts: [{ attemptId: 'attempt', attemptNo: 1, learnerName: `${status} ${page}`, status: status === 'released' ? 'graded' : status,
+          releasedAt: status === 'released' ? '2026-09-03T03:00:00Z' : null, percent: null }],
+        counts: { all: 55, pending_manual: 51, in_progress: 1, graded: 3, released: 1, releasable: 2 },
+        pageSize: 50, skipped: { unassigned: 0 },
+      } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<ExamsWorkspace branches={[{ id: 'school', name: 'School' }]}
+      courses={[{ id: 'course', title: 'Course' }]} exams={[{
+        courseId: 'course', courseTitle: 'Course', courseVersionId: 'version', version: 1, itemId: 'exam', itemTitle: 'Exam',
+      }]} gradingBranchIds={['school']} canRelease />);
+    expect(await screen.findByText('pending_manual 2')).toBeVisible();
+    const back = new URL(screen.getByRole('link', { name: 'manualGradeAction' }).getAttribute('href')!, location.origin).searchParams.get('back');
+    expect(back).toContain('examPage=2');
+    expect(back).toContain('examStatus=pending_manual');
+    expect(screen.getByRole('button', { name: 'releaseAction' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(await screen.findByText('pending_manual 1')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('pending_manual 2')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: 'In progress (1)' }));
+    expect(await screen.findByText('in_progress 1')).toBeVisible();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('Awaiting legacy release')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Released (1)' }));
+    expect(await screen.findByText('released 1')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View attempt' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'manualGradeAction' })).toBeNull();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain('status=released&page=1');
+  });
+
   it('clears the previous branch attempts and release eligibility while the next branch loads', async () => {
     const attempt: ExamAttempt = {
       attemptId: 'attempt-a', userId: 'learner-1', learnerName: 'Learner in A',

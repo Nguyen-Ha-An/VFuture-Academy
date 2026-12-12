@@ -6,10 +6,18 @@ export function teacherTransport(next: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input), location.origin);
     const response = (data: unknown) => new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } });
-    if (url.pathname === '/api/v1/teaching/options') return response({ courses: [{ id: 'fixture-course', title: 'Fixture course' }], versions: [] });
+    const row = () => ({ courseId: 'fixture-course', branchId: 'ans', revision, teachers });
+    if (url.pathname === '/api/v1/teaching/teacher-summaries') {
+      const courseId = url.searchParams.get('courseId');
+      const vi = url.searchParams.get('locale') === 'vi';
+      const second = url.searchParams.get('page') === '2';
+      const courses = second
+        ? [{ ...row(), courseId: 'more-courses', title: vi ? 'Khóa học tiếp theo' : 'Next course', revision: 0, teachers: [] }]
+        : [{ ...row(), title: vi ? 'Python cơ bản' : 'Python foundations' }];
+      return response({ courses: courses.filter(item => !courseId || item.courseId === courseId), hasMore: !courseId && !second });
+    }
     if (url.pathname === '/api/v1/teaching/teacher-options') return response({ teachers: people, page: 1, pageSize: 100, hasMore: false });
     if (url.pathname === '/api/v1/teaching/courses/fixture-course/teachers') {
-      const row = () => ({ courseId: 'fixture-course', branchId: 'ans', revision, teachers });
       if (init?.method === 'PUT') {
         const body = JSON.parse(String(init.body));
         sessionStorage.setItem("teacher-fixture-last-save", JSON.stringify(body));

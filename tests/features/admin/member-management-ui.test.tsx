@@ -236,70 +236,57 @@ describe('MembersDirectory', () => {
     expect(abort).toHaveBeenCalledTimes(2);
   });
 
-  it('revokes an existing invitation before reissuing a fresh one', async () => {
-    const calls: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input); calls.push(`${init?.method ?? 'GET'} ${url}`);
-      if (url.includes('/options')) return data(options);
-      if (url.includes('/invitations/invite-1/revoke')) return data({ revoked: true });
-      if (url.includes('/invitations') && init?.method === 'POST') return data({ id: 'invite-2', email: 'new@example.com', branchId: 'ans', roleId: 'school-admin', expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/fresh' }, 201);
-      if (url.includes('/invitations')) return data([{ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: 'school-admin', expiresAt: '2026-09-12T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z' }]);
-      return data({ items: [], page: 1, pageSize: 20, hasMore: false });
-    }));
+  for (const action of ['Revoke', 'Reissue']) {
+    it(`confirms and submits a single scoped ${action} request even for repeated clicks`, async () => {
+      navigation.search = 'tab=invitations';
+      const invitation = { id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-12-19T00:00:00.000Z', status: 'pending' };
+      let resolve!: (response: Response) => void;
+      const request = new Promise<Response>((complete) => { resolve = complete; });
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/options')) return data(options);
+        if (init?.method === 'POST') return request;
+        return data([invitation]);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const user = userEvent.setup();
+      render(<Provider><MembersDirectory scope={scope} /></Provider>);
+      await user.click(await screen.findByRole('button', { name: action }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByText(/new@example.com/)).toBeVisible();
+      const confirm = dialog.getByRole('button', { name: 'Confirm' });
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+      await act(async () => {
+        confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+      expect(writes).toHaveLength(1);
+      expect(writes[0]![0]).toBe(`/api/v1/admin/invitations/invite-1/${action.toLowerCase()}?scope=branch%3Aans`);
+      expect(writes[0]![1]?.body).toBeUndefined();
+      resolve(data(action === 'Revoke' ? { revoked: true } : { ...invitation, id: 'invite-2', inviteUrl: 'https://example.test/invite/fresh' }));
+      if (action === 'Reissue') expect(await screen.findByRole('button', { name: 'Copy invite link' })).toBeVisible();
+      else expect(await screen.findByText('Invitation revoked.')).toBeVisible();
+    });
+  }
+
+  it('leaves the invitation pending when replacement fails and offers a retry', async () => {
+    navigation.search = 'invitationId=invite-1';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/options')) return data(options);
+      if (init?.method === 'POST') return new Response('{}', { status: 503 });
+      return data([{ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-12-19T00:00:00.000Z', status: 'pending' }]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     render(<Provider><MembersDirectory scope={scope} /></Provider>);
     await user.click(await screen.findByRole('button', { name: 'Reissue' }));
-    await waitFor(() => expect(calls.findIndex((call) => call.startsWith('POST ') && call.includes('/revoke'))).toBeGreaterThan(-1));
-    expect(calls.findIndex((call) => call.startsWith('POST ') && call.includes('/revoke'))).toBeLessThan(calls.findIndex((call) => call.startsWith('POST ') && call.endsWith('/invitations?scope=branch%3Aans')));
-  });
-
-  it('sends one revoke request for same-tick repeated invitation actions', async () => {
-    let resolveRevoke!: (response: Response) => void;
-    const revoke = new Promise<Response>((resolve) => { resolveRevoke = resolve; });
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/options')) return data(options);
-      if (url.includes('/invitations/invite-1/revoke') && init?.method === 'POST') return revoke;
-      if (url.includes('/invitations')) return data([{ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-12T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z' }]);
-      return data({ items: [], page: 1, pageSize: 20, hasMore: false });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    render(<Provider><MembersDirectory scope={scope} /></Provider>);
-
-    const revokeButton = await screen.findByRole('button', { name: 'Revoke' });
-    await act(async () => {
-      revokeButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      revokeButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/revoke') && init?.method === 'POST')).toHaveLength(1);
-    resolveRevoke(data({ revoked: true }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument());
-  });
-
-  it('sends one revoke request for same-tick repeated reissues', async () => {
-    let resolveRevoke!: (response: Response) => void;
-    const revoke = new Promise<Response>((resolve) => { resolveRevoke = resolve; });
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/options')) return data(options);
-      if (url.includes('/invitations/invite-1/revoke') && init?.method === 'POST') return revoke;
-      if (url.includes('/invitations') && init?.method === 'POST') return data({ id: 'invite-2', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/fresh' }, 201);
-      if (url.includes('/invitations')) return data([{ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-12T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z' }]);
-      return data({ items: [], page: 1, pageSize: 20, hasMore: false });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    render(<Provider><MembersDirectory scope={scope} /></Provider>);
-
-    const reissueButton = await screen.findByRole('button', { name: 'Reissue' });
-    await act(async () => {
-      reissueButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      reissueButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/revoke') && init?.method === 'POST')).toHaveLength(1);
-    resolveRevoke(data({ revoked: true }));
-    expect(await screen.findByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Pending')).toBeVisible();
+    expect(screen.queryByText('Revoked')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/users?'))).toBe(false);
   });
 
   it('shows invitation controls to a membership manager without member identity management', async () => {
@@ -358,6 +345,7 @@ describe('MembersDirectory (staff refresh)', () => {
   });
 
   it('keeps the one-time link and copy action inside the sheet and forgets it on close', async () => {
+    navigation.search = 'tab=invitations';
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/options')) return data(options);
@@ -378,7 +366,7 @@ describe('MembersDirectory (staff refresh)', () => {
     expect(writeText).toHaveBeenCalledWith('https://example.test/invite/token');
     expect(within(sheet).getByRole('link', { name: 'https://example.test/invite/token' })).toBeInTheDocument();
 
-    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const invitations = screen.getByRole('region', { name: 'Invitations' });
     expect(within(invitations).getByText('new@example.com')).toBeInTheDocument();
@@ -387,33 +375,6 @@ describe('MembersDirectory (staff refresh)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Invite member' }));
     expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Copy invite link' })).not.toBeInTheDocument();
-  });
-
-  it('keeps the pending invitations KPI in step with invites created and revoked on the page', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/options')) return data(options);
-      if (url.includes('/invitations/invite-1/revoke')) return data({ revoked: true });
-      if (url.includes('/invitations') && init?.method === 'POST') return data({ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/token' }, 201);
-      if (url.includes('/invitations')) return data([]);
-      return data({ items: [], page: 1, pageSize: 20, hasMore: false });
-    }));
-    const user = userEvent.setup();
-    render(<Provider><MembersDirectory scope={scope} stats={{ pendingInvitations: 2 }} /></Provider>);
-    const kpi = () => screen.getByText('Pending invitations').closest('[data-slot="stat-card"]') as HTMLElement;
-    expect(within(kpi()).getByText('2')).toBeInTheDocument();
-
-    await user.click(await screen.findByRole('button', { name: 'Invite member' }));
-    const sheet = screen.getByRole('dialog', { name: 'Invite member' });
-    await user.type(within(sheet).getByRole('textbox', { name: 'Email address' }), 'new@example.com');
-    await user.click(within(sheet).getByRole('button', { name: 'Create invite' }));
-    await within(sheet).findByRole('button', { name: 'Copy invite link' });
-    expect(within(kpi()).getByText('3')).toBeInTheDocument();
-
-    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await user.click(within(screen.getByRole('region', { name: 'Invitations' })).getByRole('button', { name: 'Revoke' }));
-    await waitFor(() => expect(within(kpi()).getByText('2')).toBeInTheDocument());
   });
 
   it('shows member rows with a status badge and a row menu, and pages without a total', async () => {
@@ -435,26 +396,13 @@ describe('MembersDirectory (staff refresh)', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
-  it('renders only the KPI cards it was given: hidden when absent, Unavailable when null, never a delta', async () => {
-    vi.stubGlobal('fetch', supportingFetch());
-    render(<Provider><MembersDirectory scope={scope} stats={{ members: 1200, learners: null, suspended: 4 }} /></Provider>);
-
-    await screen.findByRole('link', { name: 'Mai Nguyen' });
-    const kpis = document.querySelector('[data-slot="stat-grid"]') as HTMLElement;
-    expect(kpis).toHaveAttribute('aria-label', 'Member summary');
-    expect(within(kpis).getByText('Members').closest('[data-slot="stat-card"]')).toHaveTextContent('1,200');
-    expect(within(kpis).getByText('Learners').closest('[data-slot="stat-card"]')).toHaveTextContent('Unavailable');
-    expect(within(kpis).getByRole('link', { name: 'Suspended' })).toHaveAttribute('href', '/admin/users?memberStatus=suspended');
-    expect(within(kpis).queryByRole('link', { name: 'Learners' })).not.toBeInTheDocument();
-    expect(within(kpis).queryByText('Pending invitations')).not.toBeInTheDocument();
-    expect(kpis.querySelector('[data-slot="stat-delta"]')).toBeNull();
-  });
-
-  it('renders no KPI row when the page passes no stats (harness)', async () => {
-    vi.stubGlobal('fetch', supportingFetch());
+  it('does not read invitation history or render a stats row on a directory visit', async () => {
+    const fetchMock = supportingFetch();
+    vi.stubGlobal('fetch', fetchMock);
     render(<Provider><MembersDirectory scope={scope} /></Provider>);
     await screen.findByRole('link', { name: 'Mai Nguyen' });
     expect(document.querySelector('[data-slot="stat-grid"]')).toBeNull();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/invitations'))).toBe(false);
   });
 });
 
@@ -569,7 +517,7 @@ describe('MemberProfile (staff refresh)', () => {
     expect(screen.queryByText('essay-one')).not.toBeInTheDocument();
   });
 
-  it('shows a header card with the status and a visible account action, plus stats from the detail read', async () => {
+  it('shows a header card with the status and a visible account action, without repeated statistics', async () => {
     const submissions = Array.from({ length: 100 }, (_, index) => ({ id: `s-${index}`, courseVersionId: 'v1', itemId: `item-${index}`, status: 'submitted', submittedAt: '2026-09-02T00:00:00.000Z', branchId: 'ans', percent: null }));
     const detail = { ...member, effectivePermissions: [], actions: allActions, learning: [{ courseId: 'python', courseVersionId: 'v1', title: 'Python basics', status: 'active', completedLessons: 2, totalLessons: 5, branchId: 'ans' }], submissions };
     vi.stubGlobal('fetch', profileFetch(detail));
@@ -580,24 +528,16 @@ describe('MemberProfile (staff refresh)', () => {
     expect(screen.getByText('Active')).toHaveAttribute('data-tone', 'success');
     expect(screen.getByRole('button', { name: 'Suspend account' })).toBeVisible();
 
-    const stats = document.querySelector('[data-slot="stat-grid"]') as HTMLElement;
-    const card = (label: string) => within(stats).getByText(label).closest('[data-slot="stat-card"]');
-    expect(card('Schools')).toHaveTextContent('1');
-    expect(card('Roles')).toHaveTextContent('1');
-    expect(card('Courses')).toHaveTextContent('1');
-    // The read returns the latest 100 submissions, so a full page is a floor, not a total.
-    expect(card('Submissions')).toHaveTextContent('100+');
-    expect(stats.querySelector('[data-slot="stat-delta"]')).toBeNull();
+    expect(document.querySelector('[data-slot="stat-grid"]')).toBeNull();
   });
 
-  it('hides stat cards for lists the viewer may not read', async () => {
+  it('hides tabs for lists the viewer may not read', async () => {
     const detail = { ...member, effectivePermissions: [], actions: { ...allActions, readLearning: false, readSubmissions: false }, learning: [], submissions: [] };
     vi.stubGlobal('fetch', profileFetch(detail));
     render(<Provider><MemberProfile userId="member-1" scope={scope} /></Provider>);
     await screen.findByRole('heading', { level: 1, name: 'Mai Nguyen' });
-    const stats = document.querySelector('[data-slot="stat-grid"]') as HTMLElement;
-    expect(within(stats).queryByText('Courses')).not.toBeInTheDocument();
-    expect(within(stats).queryByText('Submissions')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Learning' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Submissions & results' })).toBeNull();
   });
 
   it('shows management history with readable labels and actor names from the actors map', async () => {

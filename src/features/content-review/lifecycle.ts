@@ -1,3 +1,4 @@
+import { routes } from '@/lib/routes';
 import type { ContentStatus, ReviewStatus } from '@/features/staff-ui/components/status-tones';
 
 /**
@@ -48,20 +49,18 @@ export function stageCounts(items: Iterable<ContentStageInput>): Record<ContentS
   return counts;
 }
 
-const EDITOR_ROUTES: Record<string, string> = {
-  resource: '/studio/resources/',
-  opportunity: '/studio/opportunities/',
-  project: '/studio/projects/',
-};
-
-/**
- * Where a content row opens. cms_list_content points editable resources, opportunities and projects
- * at a narrowed library view (`/studio/library?type=…&id=…`), which only reloads the list; their
- * editors live at /studio/{resources,opportunities,projects}/[id]. Read-only rows (another school's
- * content, linked to the learner page under /app) keep the link they were given.
- */
+// Use the CMS link only to distinguish an authoring row from a shared
+// publication. A supplied path must never redirect an editor to another item.
 export function contentEditorHref(contentType: unknown, contentId: unknown, studioHref: string): string {
-  const base = typeof contentType === 'string' ? EDITOR_ROUTES[contentType] : undefined;
-  if (!base || typeof contentId !== 'string' || !contentId || !studioHref.startsWith('/studio/')) return studioHref;
-  return `${base}${encodeURIComponent(contentId)}`;
+  if (typeof contentId !== 'string' || !contentId || contentId === '.' || contentId === '..') return '';
+  if (!studioHref?.startsWith('/studio/')) return studioHref?.startsWith('/app/') ? studioHref : '';
+  switch (contentType) {
+    case 'resource': return routes.studio.resource(contentId);
+    case 'opportunity': return routes.studio.opportunity(contentId);
+    case 'project': return routes.studio.project(contentId);
+    case 'bank_question': return routes.studio.bankItem(contentId);
+    case 'media_asset': return routes.studio.media({ id: contentId });
+    case 'course': return routes.studio.course(contentId);
+    default: return '';
+  }
 }

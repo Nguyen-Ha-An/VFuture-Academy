@@ -20,6 +20,7 @@ class Query implements PromiseLike<Result> {
   not(column: string, operator: string, value: unknown) { this.calls.push(['not', column, operator, value]); return this; }
   or(filters: string, options?: unknown) { this.calls.push(['or', filters, options]); return this; }
   order(column: string, options?: unknown) { this.calls.push(['order', column, options]); return this; }
+  range(from: number, to: number) { this.calls.push(['range', from, to]); return this; }
   insert(value: unknown) { this.calls.push(['insert', value]); return this; }
   update(value: unknown) { this.calls.push(['update', value]); return this; }
   upsert(value: unknown, options?: unknown) { this.calls.push(['upsert', value, options]); return this; }
@@ -95,76 +96,50 @@ describe('SupabaseExamRepo', () => {
     expect(database.queries[0].query.calls).toContainEqual(['order', 'attempt_no', { ascending: true }]);
   });
 
-  it('filters studio attempts by their historical branch and groups event counts in one query', async () => {
-    const database = new DatabaseStub({ exam_attempts: [{
-      data: [{ ...attemptRow(1), integrity_events: [{ count: 7 }] }],
-      error: null,
-    }] });
-    const repo = new SupabaseExamRepo(database);
-
-    const attempts = await repo.listStudioAttempts(
-      'exam-one',
-      attemptRow(1).course_version_id,
-      attemptRow(1).branch_id,
-      false,
+  it('filters before pagination and scopes every count to the same pinned school, item and version', async () => {
+    const row = attemptRow(1);
+    const database = new DatabaseStub({ exam_attempts: [
+      { data: [{ ...row, integrity_events: [{ count: 7 }] }], error: null },
+      ...[120, 51, 65, 4, 60].map(count => ({ data: null, error: null, count })),
+    ] });
+    const result = await new SupabaseExamRepo(database).listStudioAttempts(
+      row.item_id, row.course_version_id, row.branch_id, { page: 2, status: 'pending_manual' },
     );
-
-    expect(attempts).toEqual([{
-      attempt: expect.objectContaining({ id: attemptRow(1).id, branchId: attemptRow(1).branch_id }),
-      eventCount: 7,
-      learnerName: 'Learner One',
-    }]);
-    expect(database.queries).toHaveLength(1);
-    expect(database.queries[0].query.calls).toEqual(expect.arrayContaining([
-      ['eq', 'item_id', 'exam-one'],
-      ['eq', 'course_version_id', attemptRow(1).course_version_id],
-      ['eq', 'branch_id', attemptRow(1).branch_id],
-      ['eq', 'branch_scope_known', true],
-      ['order', 'attempt_no', { ascending: true }],
-    ]));
-    expect(database.queries[0].query.calls.find(([method]) => method === 'select')?.[1])
-      .toContain('integrity_events:exam_attempt_events(count)');
-  });
-
-  it('includes only the requested branch and unassigned learners for a global studio actor', async () => {
-    const branchId = attemptRow(1).branch_id;
-    const unassigned = { ...attemptRow(2), branch_id: null, branch_scope_known: false, integrity_events: [{ count: 0 }] };
-    const database = new DatabaseStub({ exam_attempts: [{
-      data: [{ ...attemptRow(1), integrity_events: [{ count: 1 }] }, unassigned],
-      error: null,
-    }] });
-    const repo = new SupabaseExamRepo(database);
-
-    const attempts = await repo.listStudioAttempts(
-      'exam-one',
-      attemptRow(1).course_version_id,
-      branchId,
-      true,
-    );
-
-    expect(attempts.map(({ attempt }) => attempt.branchId)).toEqual([branchId, null]);
-    expect(database.queries[0].query.calls).toContainEqual([
-      'or',
-      `branch_id.eq.${branchId},branch_id.is.null`,
-      undefined,
+    expect(result).toMatchObject({
+      page: 2, pageSize: 50,
+      counts: { all: 120, pending_manual: 51, graded: 65, in_progress: 4, released: 60, releasable: 5 },
+      attempts: [{ attempt: { id: row.id, branchId: row.branch_id }, eventCount: 7, learnerName: 'Learner One' }],
+    });
+    for (const { query } of database.queries) {
+      expect(query.calls).toEqual(expect.arrayContaining([
+        ['eq', 'item_id', row.item_id], ['eq', 'course_version_id', row.course_version_id],
+        ['eq', 'branch_id', row.branch_id], ['eq', 'branch_scope_known', true],
+      ]));
+    }
+    const calls = database.queries[0].query.calls;
+    expect(calls[0][1]).toContain('integrity_events:exam_attempt_events(count)');
+    expect(calls[0][1]).not.toMatch(/(^|,)(grading_snapshot|question_set)(,|$)/);
+    expect(calls[0][1]).toContain('review_policy:grading_snapshot->exam->review');
+    expect(calls.slice(-4)).toEqual([
+      ['eq', 'status', 'pending_manual'], ['order', 'started_at', { ascending: true }],
+      ['order', 'id', { ascending: true }], ['range', 50, 99],
     ]);
-    expect(database.queries[0].query.calls).not.toContainEqual(['eq', 'branch_id', branchId]);
+    expect(database.queries.at(-1)!.query.calls).toContainEqual(['not', 'released_at', 'is', null]);
   });
 
-  it('counts unassigned studio attempts with item and course-version predicates', async () => {
-    const database = new DatabaseStub({ exam_attempts: [{ data: null, error: null, count: 3 }] });
-    const repo = new SupabaseExamRepo(database);
-
-    await expect(repo.countUnassignedStudioAttempts(
-      'exam-one',
-      attemptRow(1).course_version_id,
-    )).resolves.toBe(3);
-
-    expect(database.queries[0].query.calls).toEqual(expect.arrayContaining([
-      ['eq', 'item_id', 'exam-one'],
-      ['eq', 'course_version_id', attemptRow(1).course_version_id],
-      ['eq', 'branch_scope_known', false],
-    ]));
+  it('loads all release pages without including unknown or other schools', async () => {
+    const row = attemptRow(1);
+    const database = new DatabaseStub({ exam_attempts: [
+      { data: Array.from({ length: 50 }, (_, i) => attemptRow(i)), error: null },
+      { data: [attemptRow(50)], error: null },
+    ] });
+    const result = await new SupabaseExamRepo(database).listReleaseAttempts(row.item_id, row.course_version_id, row.branch_id);
+    expect(result).toHaveLength(51);
+    expect(database.queries[1].query.calls).toContainEqual(['range', 50, 99]);
+    for (const { query } of database.queries) {
+      expect(query.calls).toContainEqual(['eq', 'branch_id', row.branch_id]);
+      expect(query.calls).toContainEqual(['eq', 'branch_scope_known', true]);
+    }
   });
 
   it('uses the attempt owner for answer upserts required by the composite foreign key', async () => {

@@ -11,9 +11,8 @@ import en from '@/messages/en.json';
 const nav=vi.hoisted(()=>({pathname:'/studio/courses/fixture',push:vi.fn(),replace:vi.fn(),refresh:vi.fn()}));
 vi.mock('next/navigation',async original=>({...await original<typeof import('next/navigation')>(),usePathname:()=>nav.pathname,useRouter:()=>nav,useSearchParams:()=>new URLSearchParams()}));
 vi.mock('@/features/staff-ui/ui/StaffCommandMenu',()=>({StaffCommandMenu:()=>null}));
-vi.mock('@/features/staff-ui/ui/AttentionPopover',()=>({AttentionPopover:()=>null}));
 function Editor(){const {dialog}=useUnsavedChanges(true,async()=>false);return <><h1 tabIndex={-1}>Dirty editor</h1><input aria-label="Draft" defaultValue="Retained draft" />{dialog}</>;}
-function View(){return <NextIntlClientProvider locale="en" messages={staffUiTestMessages(en,'en')}><StaffWorkspaceShell workspace="studio" chrome={{theme:'light',sidebarOpen:true,identity:{name:'Synthetic author',email:'author@example.test',avatarUrl:null,initials:'SA'}}} permissions={['course.read']} entries={{studio:'/studio',grading:'/grading',admin:'/admin'}}><Editor /></StaffWorkspaceShell></NextIntlClientProvider>;}
+function View(){return <NextIntlClientProvider locale="en" messages={staffUiTestMessages(en,'en')}><StaffWorkspaceShell workspace="studio" chrome={{theme:'light',identity:{name:'Synthetic author',email:'author@example.test',avatarUrl:null,initials:'SA'}}} permissions={['course.read']} entries={{studio:'/studio',grading:'/grading',admin:'/admin'}}><Editor /></StaffWorkspaceShell></NextIntlClientProvider>;}
 beforeEach(()=>{window.innerWidth=390;window.history.replaceState(null,'','/studio/courses/fixture');nav.pathname='/studio/courses/fixture';nav.push.mockReset();vi.stubGlobal('matchMedia',(query:string)=>({matches:query.includes('max-width'),addEventListener:vi.fn(),removeEventListener:vi.fn()}));});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 async function open(){fireEvent.click(screen.getByRole('button',{name:en.common.menu}));return screen.findByRole('dialog',{name:en.common.studioNavigation});}

@@ -115,7 +115,7 @@ function ReleasedFeedback({
   return <section aria-label={t(locale, 'Phản hồi mới nhất', 'Latest feedback')} className={`border-l-2 px-4 py-4 sm:px-5 ${tone}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Heading className="text-sm font-semibold">{t(locale, 'Phản hồi mới nhất', 'Latest feedback')}</Heading>
-      <span className="text-sm font-semibold tabular-nums">{t(locale, `Điểm: ${grade.totalPoints} trên ${grade.maxPoints}`, `Score: ${grade.totalPoints} of ${grade.maxPoints}`)}</span>
+      {(grade.maxPoints ?? 0) > 0 && <span className="text-sm font-semibold tabular-nums">{t(locale, `Điểm: ${grade.totalPoints} trên ${grade.maxPoints}`, `Score: ${grade.totalPoints} of ${grade.maxPoints}`)}</span>}
     </div>
     {feedback ? <p className="mt-3 whitespace-pre-wrap text-[1.125rem] italic leading-relaxed" style={{ fontFamily: "'Newsreader', Georgia, serif" }}>{feedback}</p> : null}
     <p className="mt-2 text-xs tabular-nums">{t(locale, 'Chấm lúc', 'Graded')} <time dateTime={grade.gradedAt}>{new Date(grade.gradedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')}</time></p>
@@ -160,7 +160,7 @@ function SubmissionHistory({
         </ul> : null}
         {submission.payload.notebook ? <p className="mt-3 text-sm"><a className="text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring" href={runtime.resolveMedia({ assetId: submission.payload.notebook.assetId })}>{t(L, 'Tệp notebook đã nộp', 'Submitted notebook file')}</a></p> : null}
         {submission.grade && submission.submissionId !== session.submissions[0]?.submissionId ? <div className="mt-4 border-t border-border pt-3 text-sm">
-          <p className="font-medium tabular-nums">{t(L, `Điểm: ${submission.grade.totalPoints} trên ${submission.grade.maxPoints}`, `Score: ${submission.grade.totalPoints} of ${submission.grade.maxPoints}`)}</p>
+          {(submission.grade.maxPoints ?? 0) > 0 && <p className="font-medium tabular-nums">{t(L, `Điểm: ${submission.grade.totalPoints} trên ${submission.grade.maxPoints}`, `Score: ${submission.grade.totalPoints} of ${submission.grade.maxPoints}`)}</p>}
           {localizedFeedback(submission.grade.feedback, L) ? <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{t(L, 'Phản hồi', 'Feedback')}: {localizedFeedback(submission.grade.feedback, L)}</p> : null}
         </div> : null}
       </li>)}

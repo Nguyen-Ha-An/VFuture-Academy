@@ -128,14 +128,15 @@ describe('exam server composition', () => {
     });
   });
 
-  it('limits the manual-answer fan-out to the first 50 attempts', async () => {
+  it('returns subsequent pages without reading draft answers or feedback', async () => {
     const actor: Actor = {
       userId: 'instructor-1',
       roles: [{ role: 'instructor', branchId: 'branch-1' }],
     };
     mocks.supabaseService.mockReturnValue({ from: () => new EnrollmentQuery({ course_id: 'course-1' }) });
     mocks.teaching.mockResolvedValue(undefined);
-    mocks.repo.listStudioAttempts.mockResolvedValue(Array.from({ length: 51 }, (_, index) => ({
+    mocks.repo.listStudioAttempts.mockResolvedValue({ page: 2, pageSize: 50, counts: { all: 51, pending_manual: 51 },
+      attempts: Array.from({ length: 1 }, (_, index) => ({
       attempt: {
         id: `attempt-${index}`, userId: `learner-${index}`, courseVersionId: 'version-1', itemId: 'exam-one',
         branchId: 'branch-1', attemptNo: index + 1, status: 'pending_manual', late: false,
@@ -145,14 +146,17 @@ describe('exam server composition', () => {
       },
       eventCount: 0,
       learnerName: `Learner ${index}`,
-    })));
+    })) });
     mocks.repo.listAnswers.mockResolvedValue([]);
     mocks.repo.countUnassignedStudioAttempts.mockResolvedValue(0);
 
-    const result = await listStudioExamAttempts(actor, 'exam-one', 'branch-1', 'version-1');
+    const page = { page: 2, status: 'pending_manual' } as const;
+    const result = await listStudioExamAttempts(actor, 'exam-one', 'branch-1', 'version-1', page);
 
-    expect(result.attempts).toHaveLength(50);
-    expect(mocks.repo.listAnswers).toHaveBeenCalledTimes(50);
+    expect(result.attempts).toHaveLength(1);
+    expect(result.page).toBe(2);
+    expect(mocks.repo.listStudioAttempts).toHaveBeenCalledWith('exam-one', 'version-1', 'branch-1', page);
+    expect(mocks.repo.listAnswers).not.toHaveBeenCalled();
   });
 });
 

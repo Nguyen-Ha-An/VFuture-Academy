@@ -1068,7 +1068,6 @@ describe('grading', () => {
     assignmentGrading = grading(),
     submissionStatus: 'submitted' | 'approved' = 'submitted',
     refreshedGrade = durableGrade(),
-    refreshedResult?: Result,
   ) {
     const refreshedStatus = refreshedGrade.released ? refreshedGrade.decision : 'in_review';
     return new SupabaseStub({
@@ -1081,7 +1080,7 @@ describe('grading', () => {
           profiles: { display_name: 'Learner' }, submission_files: [],
           grades: existingGrade ? [existingGrade] : [],
         }),
-        refreshedResult ?? successful({
+        successful({
           id: 'submission-1', user_id: 'learner-1', course_version_id: 'version-1',
           item_id: 'assignment', block_id: null, attempt_no: 1, status: refreshedStatus,
           submitted_at: '2026-09-03T11:00:00.000Z', payload: { text: 'Work' },
@@ -1380,17 +1379,9 @@ describe('grading', () => {
     }
   });
 
-  it('returns the committed grade shape when the post-commit refresh is unavailable', async () => {
-    const database = gradingDatabase(
-      null,
-      grading(),
-      'submitted',
-      durableGrade(),
-      failed('read unavailable', '08006'),
-    );
+  it('returns this confirmed write without replacing it with a later draft', async () => {
+    const database = gradingDatabase();
     const { service } = serviceFor(database);
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
     await expect(service.grade(instructor, 'submission-1', {
       rubricScores: { quality: 3, impact: 4 },
       feedback: 'Committed feedback',
@@ -1402,9 +1393,78 @@ describe('grading', () => {
         grade: { feedback: 'Committed feedback', released: true, totalPoints: 7 },
       },
     });
-    expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(/^\[submission-refresh:[0-9a-f-]+\]/),
-      expect.objectContaining({ submissionId: 'submission-1' }),
-    );
+    expect(database.queries.filter(({ table }) => table === 'assignment_submissions')).toHaveLength(1);
+  });
+
+  it.each([
+    ['approved', true], ['changes_requested', true], ['approved', false],
+  ] as const)('saves feedback without a score for %s, release=%s', async (decision, release) => {
+    const database = gradingDatabase(null, { ...grading({ passPoints: 0 }), rubrics: {} }, 'submitted', durableGrade(decision, release));
+    const { service, recompute, awardXp, onAssignmentApproved } = serviceFor(database);
+    const feedback = { en: 'Good evidence', vi: 'Có minh chứng' };
+    const result = await service.grade(instructor, 'submission-1', { rubricScores: {}, feedback, decision, release });
+    expect(result.submission).toMatchObject({
+      status: release ? decision : 'in_review',
+      grade: { passed: null, maxPoints: null, totalPoints: null, rubricScores: {}, feedback, decision, released: release },
+    });
+    const awards = release && decision === 'approved' ? 1 : 0;
+    for (const hook of [recompute, awardXp, onAssignmentApproved]) expect(hook).toHaveBeenCalledTimes(awards);
+  });
+
+  it('binds the requested school to the immutable submission even for a grader with access to both', async () => {
+    const database = gradingDatabase();
+    const actor: Actor = { userId: instructor.userId, roles: [...instructor.roles, { role: 'instructor', branchId: 'ans' }] };
+    await expect(serviceFor(database).service.grade(actor, 'submission-1', {
+      rubricScores: { quality: 3 }, feedback: '', decision: 'approved', release: false,
+    }, 'ans')).rejects.toMatchObject({ status: 403 });
+    expect(database.rpcCalls).toHaveLength(0);
+  });
+
+  it('rejects invented points on a feedback-only assignment', async () => {
+    const database = gradingDatabase(null, { ...grading(), rubrics: {} });
+    await expect(serviceFor(database).service.grade(instructor, 'submission-1', {
+      rubricScores: { quality: 4 }, feedback: '', decision: 'approved', release: true,
+    })).rejects.toMatchObject({ code: 'UNKNOWN_RUBRIC_CRITERION' });
+    expect(database.rpcCalls).toHaveLength(0);
+  });
+
+  it('locks released revision requests and refuses stale or missing draft revisions', async () => {
+    for (const released of [true, false]) {
+      for (const expectedGradedAt of [undefined, '2026-09-03T12:00:00.000001Z']) {
+        const database = gradingDatabase(durableGrade('changes_requested', released));
+        const { service, awardXp } = serviceFor(database);
+        await expect(service.grade(instructor, 'submission-1', {
+          expectedGradedAt, rubricScores: { quality: 4, impact: 6 }, feedback: '', decision: 'approved', release: true,
+        })).rejects.toMatchObject({ code: released ? 'GRADE_RELEASED' : 'STALE_GRADE', status: 409 });
+        expect(database.rpcCalls).toHaveLength(0);
+        expect(awardXp).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('forwards the checked draft revision and handles a concurrent save under the lock', async () => {
+    const draft = { ...durableGrade('approved', false), graded_at: '2026-09-03T12:00:00.123456+00:00' };
+    const database = gradingDatabase(draft);
+    database.setResults('rpc:grade_assignment_submission_guarded', [failed('STALE_GRADE')]);
+    const { service, awardXp } = serviceFor(database);
+    await expect(service.grade(instructor, 'submission-1', {
+      expectedGradedAt: draft.graded_at, rubricScores: { quality: 4, impact: 6 }, feedback: '', decision: 'approved', release: true,
+    })).rejects.toMatchObject({ code: 'STALE_GRADE', status: 409 });
+    expect(rpcArgs(database, 'grade_assignment_submission_guarded')[0].p_audit_before).toMatchObject({ expectedGradedAt: draft.graded_at });
+    expect(awardXp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 'wrong', status: 'approved', became_released_approved: true },
+    { id: 'submission-1', status: 'in_review', became_released_approved: true },
+    { id: 'submission-1', status: 'approved', became_released_approved: false },
+  ])('never awards an unconfirmed transition %j', async (transition) => {
+    const database = gradingDatabase();
+    database.setResults('rpc:grade_assignment_submission_guarded', [successful(transition)]);
+    const { service, awardXp, onAssignmentApproved, recompute } = serviceFor(database);
+    await expect(service.grade(instructor, 'submission-1', {
+      rubricScores: { quality: 4, impact: 6 }, feedback: '', decision: 'approved', release: true,
+    })).rejects.toMatchObject({ code: 'SUBMISSIONS_DATABASE_ERROR' });
+    for (const hook of [recompute, awardXp, onAssignmentApproved]) expect(hook).not.toHaveBeenCalled();
   });
 });

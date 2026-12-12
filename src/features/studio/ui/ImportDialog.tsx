@@ -1,7 +1,8 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { FileJson2, Import } from "lucide-react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 
@@ -28,6 +29,9 @@ import {
 import { readApiData, workspaceErrorMessage } from "./client";
 import { dialogMessages, itemKindLabels, replaceMessage } from "./dialog-messages";
 import { cn } from "@/lib/ui-cn";
+import { CourseAccessSchema } from "@/content-engine/schema/course";
+import { withQuery } from "@/lib/routes";
+import type { CourseCreationTarget } from "../course-creation";
 
 type ItemKind = "lesson" | "exam" | "assignment";
 type ItemDocument = Record<string, unknown> & { id: string; kind: ItemKind };
@@ -116,7 +120,7 @@ export function manifestWithImportedItem(manifest: unknown, itemValue: unknown, 
   return inserted ? next : manifest;
 }
 
-export function ImportDialog({ courseId, manifest, items, disabled = false, beforeReplace, onApply, onApplyItem, onApplySources, className, canCreate = false, createOnly = false }: {
+export function ImportDialog({ courseId, manifest, items, disabled = false, beforeReplace, onApply, onApplyItem, onApplySources, className, canCreate = false, createOnly = false, creationTarget }: {
   courseId: string;
   manifest: unknown;
   items: Record<string, unknown>;
@@ -135,10 +139,12 @@ export function ImportDialog({ courseId, manifest, items, disabled = false, befo
   className?: string;
   canCreate?: boolean;
   createOnly?: boolean;
+  creationTarget?: CourseCreationTarget;
 }) {
   const router = useRouter();
   const locale = useLocale() === "vi" ? "vi" : "en";
   const m = dialogMessages[locale].import;
+  const t = useTranslations("studio.courses");
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ImportMode>("course");
   const [courseIntent, setCourseIntent] = useState<"replace" | "create">(createOnly ? "create" : "replace");
@@ -233,6 +239,13 @@ export function ImportDialog({ courseId, manifest, items, disabled = false, befo
   const existingKind = importedItem ? itemKind(items[importedItem.id]) ?? referencedKind(manifest, importedItem.id) : null;
   const crossKind = importedItem && existingKind && existingKind !== importedItem.kind ? existingKind : null;
   const summary = courseSnapshot ? summarize({ manifest, items }, courseSnapshot) : null;
+  const newCourse = mode === "course" && courseIntent === "create";
+  const school = creationTarget?.school;
+  const importedAccess = CourseAccessSchema.safeParse(object(courseSnapshot?.manifest)?.access);
+  const importedAudience = importedAccess.data;
+  const schoolNames = importedAudience?.scope === 'branches'
+    ? importedAudience.branchIds.map(id => creationTarget?.schools.find(branch => branch.id === id)?.name ?? id).join(', ')
+    : null;
   const confirmationRequired = Boolean(mode === "course" ? courseIntent === "replace" && courseIdMatches : existingKind);
   const replaceIdMismatch = mode === "course" && courseIntent === "replace" && Boolean(importedCourseId) && !courseIdMatches;
   const canSubmit = Boolean(parsed.value) && !parsed.error && !crossKind
@@ -279,7 +292,10 @@ export function ImportDialog({ courseId, manifest, items, disabled = false, befo
         if (beforeReplace && !await beforeReplace()) return;
         if (courseIntent === "replace") onApply(courseSnapshot);
         else {
-          const result = await readApiData<{ draft: { courseId: string } }>(await fetch("/api/v1/studio/courses/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: source }) }));
+          const url = withQuery("/api/v1/studio/courses/import", creationTarget && {
+            actorId: creationTarget.actorId, scope: creationTarget.scope,
+          });
+          const result = await readApiData<{ draft: { courseId: string } }>(await staffFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: source }) }));
           router.push(`/studio/courses/${encodeURIComponent(result.draft.courseId || importedCourseId)}`);
         }
       } else if (mode === "recovery" && recoverySources) {
@@ -319,6 +335,11 @@ export function ImportDialog({ courseId, manifest, items, disabled = false, befo
           <Input ref={fileInput} id="workspace-import-file" type="file" accept=".json,application/json" disabled={readingFile || busy} onChange={(event) => void readFile(event.target.files?.[0])} className="h-auto min-h-11 py-1.5 sm:min-h-10" />
         </div>
         {mode === "recovery" ? <p className="rounded-md border border-border bg-muted/50 px-4 py-3 text-sm leading-normal">{m.recoveryNotice}</p> : null}
+        {newCourse && creationTarget ? <div className="space-y-1 rounded-md border border-border p-3 text-sm">
+          <p><strong>{t('ownerLabel')}</strong> {school?.name ?? t('centralOwner')}</p>
+          <p><strong>{t('audienceLabel')}</strong> {school ? t('schoolOnly', { school: school.name }) : schoolNames ?? (importedAudience?.scope === 'global' ? t('globalAudience') : t('importAudienceHint'))}</p>
+          {!school && importedAudience?.scope === 'global' ? <p className="text-muted-foreground">{t('globalAudienceHint')}</p> : null}
+        </div> : null}
         {mode === "item" ? <div className="space-y-2"><label htmlFor="workspace-import-module" className="text-sm font-medium leading-normal">{m.targetModule}</label><NativeSelect id="workspace-import-module" value={selectedModuleId} onChange={(event) => setModuleId(event.target.value)} className="min-h-11 sm:min-h-9" wrapperClassName="w-full">{modules.map((module) => <NativeSelectOption key={module.id} value={module.id}>{module.label} ({module.id})</NativeSelectOption>)}</NativeSelect>{!modules.length ? <p role="alert" className="text-sm leading-normal text-destructive">{m.noModules}</p> : null}</div> : null}
         {summary && importedCourseId ? <section aria-labelledby="import-summary" className="rounded-md border border-border p-4"><h3 id="import-summary" className="text-sm font-semibold leading-normal">{m.summaryTitle}</h3><p className="mt-1 break-words text-sm leading-normal text-muted-foreground">{replaceMessage(courseIntent === "replace" ? m.replaceNotice : m.createNotice, { id: importedCourseId })}</p><dl className="mt-4 grid gap-3 border-t border-border pt-3 sm:grid-cols-3"><ChangeList label={m.additions} values={summary.additions} none={m.none} /><ChangeList label={m.changes} values={summary.changes} none={m.none} /><ChangeList label={m.removals} values={summary.removals} none={m.none} /></dl></section> : null}
         {confirmationRequired && !crossKind ? <label className="flex min-h-11 items-start gap-3 rounded-md border border-border p-3 text-sm leading-normal"><Checkbox checked={replaceConfirmed} onChange={(event) => setReplaceConfirmed(event.target.checked)} className="mt-0.5" /><span className="min-w-0 break-words">{importedItem && existingKind ? replaceMessage(m.replaceItem, { kind: itemKindLabels[locale][existingKind], id: importedItem.id }) : m.replaceCourse}</span></label> : null}

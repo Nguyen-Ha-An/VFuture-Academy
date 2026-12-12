@@ -28,17 +28,13 @@ afterEach(() => {
 });
 
 describe('grading queue heading composition', () => {
-  it('keeps one page-level heading while queue children retain subordinate titles', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { items: [], nextCursor: null } }), { headers: { 'content-type': 'application/json' } })));
-    render(<NextIntlClientProvider locale="en" messages={messages}><GradingOperations {...props}/></NextIntlClientProvider>);
-
+  it('keeps one heading for the combined queue, including an empty page', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: { items: [], options: [], total: 0, nextCursor: null, previousCursor: null } })));
+    render(<NextIntlClientProvider locale="en" messages={messages}><GradingOperations actorId="grader" scope="central" filter={{}} /></NextIntlClientProvider>);
+    expect(await screen.findByText('No submissions match these filters.')).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1, name: 'Grading queues' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Submission queue' })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Exams' }));
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 2, name: 'Exam attempts' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Grading queue' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 
   it('keeps the child workspace page heading when rendered standalone', () => {

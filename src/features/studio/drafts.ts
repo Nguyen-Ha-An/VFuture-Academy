@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { checksumOf, compileCourse, type CompiledCourse, type CompiledItem, type CompileResult } from '@/content-engine/compile';
 import { emptySummary, makeDiagnostic, type ValidationReport } from '@/content-engine/diagnostics';
-import { CourseDocumentSchema } from '@/content-engine/schema/course';
+import { CourseAccessSchema, CourseDocumentSchema, type CourseAccess } from '@/content-engine/schema/course';
 import { IdSchema, type Locale } from '@/content-engine/schema/common';
 import { DocumentSchema } from '@/content-engine/schema/document';
 import {
@@ -212,7 +212,19 @@ function assertCourseId(courseId: string, document: { id: string }): void {
   }
 }
 
-function initialManifest(input: CourseCreationInput) {
+type CourseCreationScope = { scope: Scope; branches: readonly { id: string }[] };
+
+function creationAudience(access: CourseAccess, context?: CourseCreationScope): CourseAccess {
+  if (context?.scope.kind === 'branch') {
+    return { scope: 'branches', branchIds: [context.scope.branchId] };
+  }
+  if (context && access.scope === 'branches' && access.branchIds.some(id => !context.branches.some(branch => branch.id === id))) {
+    throw new ApiError(422, 'COURSE_AUDIENCE_INVALID', 'Choose existing schools for the course audience');
+  }
+  return access;
+}
+
+function initialManifest(input: CourseCreationInput, access: CourseAccess) {
   return {
     $schema: 'https://academy.vfuturelabs.org/schemas/v1/course.json',
     schemaVersion: 1,
@@ -228,7 +240,7 @@ function initialManifest(input: CourseCreationInput) {
     pathway: input.pathway,
     tags: [],
     learningOutcomes: [input.title],
-    access: { scope: 'global' },
+    access,
     enrollment: 'open',
     prerequisites: [],
     skills: [],
@@ -262,13 +274,21 @@ export async function listCourses(deps?: StudioDependencies, scope?: Scope): Pro
 }
 
 /** Creates the course shell and an editable starter draft owned by the actor. */
-export async function createCourse(input: unknown, actor: Actor, deps?: StudioDependencies) {
+export async function createCourse(input: unknown, actor: Actor, deps?: StudioDependencies, context?: CourseCreationScope) {
   const inputResult = CourseCreationInputSchema.safeParse(input);
   if (!inputResult.success) {
     throw new ApiError(400, 'INVALID_COURSE', 'Initial course failed schema validation', issuesFromZod(inputResult.error));
   }
   const parsed = inputResult.data;
-  const manifest = initialManifest(parsed);
+  if (context?.scope.kind === 'central' && !parsed.access) {
+    throw new ApiError(422, 'COURSE_AUDIENCE_REQUIRED', 'Choose a course audience before creating the draft');
+  }
+  const access = creationAudience(parsed.access ?? { scope: 'global' }, context);
+  if (context?.scope.kind === 'branch' && parsed.access &&
+      (parsed.access.scope !== 'branches' || parsed.access.branchIds.length !== 1 || parsed.access.branchIds[0] !== context.scope.branchId)) {
+    throw new ApiError(422, 'COURSE_AUDIENCE_INVALID', 'School-owned courses must use their own school as the audience');
+  }
+  const manifest = initialManifest(parsed, access);
   const validation = validateDocument(manifest, 'manifest');
   if (!validation.ok || validation.kind !== 'course') {
     throw new ApiError(400, 'INVALID_COURSE', 'Initial course failed schema validation', toValidationIssues(validation.ok ? [] : validation.diagnostics));
@@ -278,6 +298,7 @@ export async function createCourse(input: unknown, actor: Actor, deps?: StudioDe
     p_course_id: parsed.id,
     p_actor_id: actor.userId,
     p_manifest: validation.doc,
+    ...(context ? { p_owner_branch_id: context.scope.kind === 'branch' ? context.scope.branchId : null } : {}),
   });
   if (error) {
     if (isCourseIdentityConflict(error)) throw new ApiError(409, 'COURSE_EXISTS', 'A course with this id already exists');
@@ -651,20 +672,24 @@ function decodeCourseOrWorkspace(text: string, courseId?: string): { manifest: u
 }
 
 /** Creates a course and its complete draft in one transaction. */
-export async function importNewCourse(text: string, actor: Actor, deps?: StudioDependencies): Promise<{ draft: CourseDraft }> {
+export async function importNewCourse(text: string, actor: Actor, deps?: StudioDependencies, context?: CourseCreationScope): Promise<{ draft: CourseDraft }> {
   const snapshot = decodeCourseOrWorkspace(text);
-  const manifestId = requiredString(object(snapshot.manifest)?.id);
+  const sourceManifest = object(snapshot.manifest);
+  const manifestId = requiredString(sourceManifest?.id);
   if (!manifestId) {
     throw new ApiError(422, 'INVALID_COURSE', 'Course document must declare an id', [{ path: ['manifest', 'id'], message: 'A course id is required' }]);
   }
-  await assertSaveable(manifestId, snapshot.manifest, snapshot.items, deps, { code: 'INVALID_COURSE', message: 'Course document cannot be imported' });
+  const manifest = context
+    ? { ...sourceManifest, access: creationAudience(CourseAccessSchema.parse(sourceManifest?.access), context) }
+    : snapshot.manifest;
+  await assertSaveable(manifestId, manifest, snapshot.items, deps, { code: 'INVALID_COURSE', message: 'Course document cannot be imported' });
   const { data, error } = await database(deps).rpc('studio_import_course', {
     course_id: manifestId,
     actor_id: actor.userId,
-    manifest: snapshot.manifest,
+    manifest,
     items: snapshot.items,
-    // This four-argument RPC creates fresh history in SQL. A backup's base
-    // version is deliberately omitted; PostgREST resolves by exact argument names.
+    ...(context ? { owner_branch_id: context.scope.kind === 'branch' ? context.scope.branchId : null } : {}),
+    // Import creates fresh history. The backup's base version is deliberately omitted.
   });
   if (error) databaseFailure('Unable to import course');
   if (object(data)?.conflict === true) throw new ApiError(409, 'COURSE_EXISTS', 'A course with this id already exists');

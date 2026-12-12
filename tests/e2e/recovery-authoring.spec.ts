@@ -75,7 +75,10 @@ test.describe("@recovery-06 forms to immutable publication", () => {
       await createDialog.getByLabel("Course ID").fill(courseId);
       await createDialog.getByLabel("Vietnamese title").fill(`Khóa học ${suffix}`);
       await createDialog.getByLabel("English title").fill(versionOneTitle);
-      await createDialog.getByLabel("Default language").selectOption("en");
+      await createDialog.getByRole("combobox", { name: "Default language" }).click();
+      await createDialog.getByRole("option", { name: /^English\b/ }).click();
+      await createDialog.getByRole("combobox", { name: "Who can learn?" }).click();
+      await createDialog.getByRole("option", { name: "All Academy learners" }).click();
       await createDialog.getByRole("button", { name: "Create course" }).click();
       await expect(page).toHaveURL(new RegExp(`/studio/courses/${courseId}$`), { timeout: 20_000 });
 

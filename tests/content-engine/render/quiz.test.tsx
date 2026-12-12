@@ -278,6 +278,26 @@ describe('AssignmentRenderer', () => {
     expect(history).toHaveTextContent('ICT');
   });
 
+  it('shows only released feedback and decisions for unscored assignments across attempts', async () => {
+    const r = await compileCourse({ manifest, items }, resolver);
+    const item = r.compiled!.items.a1;
+    const rt = createPreviewRuntime(item, 'en');
+    const grade = { released: true as const, decision: 'changes_requested' as const, rubricScores: {},
+      totalPoints: null, maxPoints: null, passed: null, gradedAt: '2026-09-03T06:00:00.000Z' };
+    vi.spyOn(rt, 'getAssignmentSession').mockReturnValue({
+      locator: { courseId: 'c', itemId: 'a1', blockId: null }, courseVersionId: 'version-1', attemptsUsed: 2,
+      submissions: [2, 1].map(attemptNo => ({
+        submissionId: 'submission-' + attemptNo, attemptNo, status: grade.decision, submittedAt: '2026-09-03T05:00:00.000Z',
+        payload: { text: 'Work' }, files: [], grade: { ...grade, feedback: { vi: 'Góp ý ' + attemptNo } },
+      })),
+      action: { allowed: false, reason: 'policy' },
+    });
+    render(<AssignmentRenderer assignment={{ ...item.renders.en, rubric: undefined } as never} target={{ blockId: null }} runtime={rt} />);
+    expect(screen.getByRole('region', { name: 'Latest feedback' })).toHaveTextContent('Góp ý 2');
+    expect(screen.getByRole('region', { name: 'Submission history' })).toHaveTextContent('Góp ý 1');
+    expect(screen.queryByText(/Score:|failed|0 of 0|0\s*\/\s*0/i)).not.toBeInTheDocument();
+  });
+
   it('does not label historical submissions as late when snapshot data is unknown', async () => {
     const r = await compileCourse({ manifest, items }, resolver);
     const item = r.compiled!.items.a1;

@@ -3,7 +3,6 @@
 import { createPortal } from "react-dom";
 import { useScopeChange } from "@/features/workspace/useScopeChange";
 import type { ScopeChange } from "@/features/workspace/useScopeChange";
-import { StaffScopeTransitionContext } from "./StaffScopeTransitionContext";
 import { ScopeSwitchingOverlay } from "@/features/admin/components/AdminScopeSelector";
 import { useWorkspaceSurfaceTheme } from "@/components/ui/workspace-surface-context";
 import { usePathname, useRouter } from "next/navigation";
@@ -20,7 +19,6 @@ import { cn } from "@/lib/ui-cn";
 import type { WorkspaceEntries } from "@/lib/workspace-navigation";
 import type { StaffWorkspace } from "@/lib/workspaces";
 import { isCourseEditorRoute, isCourseWorkspacePage, useStaffNavigation } from "../navigation";
-import { sidebarStateCookie } from "../sidebar-state";
 import { StaffSidebar } from "./StaffSidebar";
 import { StaffTopBar } from "./StaffTopBar";
 import { CanvasProvider } from "@/features/canvas/ui/CanvasProvider";
@@ -43,16 +41,7 @@ export type StaffWorkspaceShellProps = {
   nonce?: string;
 };
 
-/** Read back on the server by `readStaffChrome()`; "false" means collapsed, anything else open. */
-function persistSidebarState(open: boolean) {
-  document.cookie = sidebarStateCookie(open, window.location.protocol === "https:");
-}
-
-/**
- * Authenticated Canvas staff shell. The root carries the scoped workspace tokens and
- * server-rendered theme; the global rail and collapsible contextual navigation preserve
- * the existing permission-filtered destinations and navigation focus behavior.
- */
+// The rail owns global navigation. Workspace links and school selection live in the banner.
 export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptions, activeScope, entries, children, nonce }: StaffWorkspaceShellProps) {
   const pathname = usePathname() ?? "";
   const router = useRouter();
@@ -76,93 +65,69 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
     candidates.find(element => element?.isConnected && !element.closest('[inert], [hidden], [aria-hidden="true"]') && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')?.focus({ preventScroll: true });
   }, []);
   const { openAfterClose } = account;
-  const drawerHandoff = useRef<{ kind: 'account'; identity: string } | { kind: 'courses'; identity: string } | { kind: 'scope'; identity: string; scope: string } | { kind: 'navigation'; identity: string; href: string; token: number } | null>(null);
+  const drawerHandoff = useRef<{ kind: 'account'; identity: string } | { kind: 'courses'; identity: string } | { kind: 'navigation'; identity: string; href: string; token: number } | null>(null);
   const navigationToken = useRef(0);
   const scopeIdentity = workspace + ':' + (activeScope ? scopeKey(activeScope) : 'none') + ':' + pathname;
   const latestScopeIdentity = useRef(scopeIdentity);
   latestScopeIdentity.current = scopeIdentity;
   const scopeLease = useRef<string | null>(null);
-  const scopeFrame = useRef<number | null>(null);
+  const handoffFrame = useRef<number | null>(null);
   const drawerVisible = useRef(false);
-  const [scopeQueued, setScopeQueued] = useState(false);
-  const queuedRef = useRef(false);
   const live = useRef(true);
   const isScopeCurrent = useCallback(() => live.current && scopeLease.current === latestScopeIdentity.current, []);
   const scopeState = useScopeChange(workspace, { active: activeScope ?? { kind: 'central' }, isCurrent: isScopeCurrent });
-  const { changeScope, pending: scopePending } = scopeState;
-  const cancelScopeHandoff = useCallback(() => {
-    if (drawerHandoff.current?.kind === 'scope') drawerHandoff.current = null;
-    scopeLease.current = null;
-    queuedRef.current = false;
-    setScopeQueued(false);
-    if (scopeFrame.current !== null) { cancelAnimationFrame(scopeFrame.current); scopeFrame.current = null; }
-  }, []);
-  useEffect(() => { navigationToken.current += 1; cancelScopeHandoff(); drawerHandoff.current = null; setCoursesOpen(false); }, [scopeIdentity, cancelScopeHandoff]);
-  useEffect(() => { live.current = true; return () => { live.current = false; scopeLease.current = null; if (scopeFrame.current !== null) cancelAnimationFrame(scopeFrame.current); }; }, []);
-  const requestScope = useCallback((next: string, closeOverlay?: () => void) => {
-    if (!activeScope || scopePending || queuedRef.current || scopeKey(activeScope) === next
+  const requestScope = (next: string) => {
+    if (!activeScope || scopeState.pending || scopeKey(activeScope) === next
       || !scopeOptions?.some(option => scopeKey(option.scope) === next)) return;
     scopeLease.current = latestScopeIdentity.current;
-    if (closeOverlay) {
-      queuedRef.current = true;
-      setScopeQueued(true);
-      drawerHandoff.current = { kind: 'scope', identity: scopeLease.current, scope: next };
-      closeOverlay();
-      return;
-    }
-    triggerRef.current?.focus({ preventScroll: true });
-    void changeScope(next);
-  }, [activeScope, scopeOptions, changeScope, scopePending]);
+    void scopeState.changeScope(next);
+  };
+  useEffect(() => {
+    live.current = true;
+    setCoursesOpen(false);
+    return () => {
+      live.current = false;
+      scopeLease.current = null;
+      navigationToken.current += 1;
+      drawerHandoff.current = null;
+      if (handoffFrame.current !== null) cancelAnimationFrame(handoffFrame.current);
+    };
+  }, [scopeIdentity]);
   const navigateAfterClose = useCallback(async (action: { identity: string; href: string; token: number }) => {
     const current = () => live.current && action.identity === latestScopeIdentity.current && action.token === navigationToken.current;
     if (!current()) return;
-    triggerRef.current?.focus({ preventScroll: true });
     if (await requestNavigation() && current()) router.push(action.href);
   }, [router]);
-  const requestSidebarNavigation = useCallback((href: string, closeOverlay?: () => void) => {
-    if (scopePending || queuedRef.current || drawerHandoff.current) return;
+  const requestWorkspaceNavigation = useCallback((href: string, closeOverlay?: () => void) => {
+    if (scopeState.pending || drawerHandoff.current) return;
     const action = { kind: 'navigation' as const, identity: latestScopeIdentity.current, href, token: ++navigationToken.current };
     if (closeOverlay) { drawerHandoff.current = action; closeOverlay(); }
     else void navigateAfterClose(action);
-  }, [scopePending, navigateAfterClose]);
+  }, [scopeState.pending, navigateAfterClose]);
   const drawerOpened = useCallback(() => {
     navigationToken.current += 1;
     drawerHandoff.current = null;
-    cancelScopeHandoff();
-  }, [cancelScopeHandoff]);
+    if (handoffFrame.current !== null) cancelAnimationFrame(handoffFrame.current);
+  }, []);
   const finishDrawerHandoff = useCallback(() => {
     const action = drawerHandoff.current;
     drawerHandoff.current = null;
-    if (!action) return;
-    if (action.identity !== latestScopeIdentity.current || !live.current) { cancelScopeHandoff(); return; }
+    if (!action || action.identity !== latestScopeIdentity.current || !live.current) return;
     if (action.kind === 'account') { openAfterClose(triggerRef.current); return; }
-    if (action.kind === 'courses') {
-      scopeFrame.current = requestAnimationFrame(() => {
-        scopeFrame.current = null;
-        if (action.identity !== latestScopeIdentity.current || !live.current || drawerVisible.current) return;
+    // Native onExited runs before portal removal. Release its focus trap
+    // before showing a courses tray or a dirty-work confirmation.
+    handoffFrame.current = requestAnimationFrame(() => {
+      handoffFrame.current = null;
+      if (action.identity !== latestScopeIdentity.current || !live.current || drawerVisible.current) return;
+      if (action.kind === 'courses') {
         coursesTrigger.current = triggerRef.current;
         setCoursesOpen(true);
-      });
-      return;
-    }
-    if (action.kind === 'navigation') {
-      // Native onExited runs before its portal-removal commit. Let that commit
-      // release the old focus region before opening a dirty-work confirmation.
-      scopeFrame.current = requestAnimationFrame(() => {
-        scopeFrame.current = null;
-        if (!drawerVisible.current) void navigateAfterClose(action);
-      });
-      return;
-    }
-    scopeFrame.current = requestAnimationFrame(() => {
-      scopeFrame.current = null;
-      if (!isScopeCurrent() || drawerVisible.current) { cancelScopeHandoff(); return; }
-      queuedRef.current = false;
-      setScopeQueued(false);
-      triggerRef.current?.focus({ preventScroll: true });
-      void changeScope(action.scope);
+      } else {
+        triggerRef.current?.focus({ preventScroll: true });
+        void navigateAfterClose(action);
+      }
     });
-  }, [openAfterClose, cancelScopeHandoff, isScopeCurrent, changeScope, navigateAfterClose]);
+  }, [openAfterClose, navigateAfterClose]);
 
   // Same registration contract as StaffShell: a page names its record for the last crumb.
   const [recordTitle, setRecordTitle] = useState<{ pathname: string; title: string; token: object } | null>(null);
@@ -172,37 +137,9 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
     return () => setRecordTitle((current) => (current?.token === token ? null : current));
   }, [pathname]);
 
-  // The editor forces the icon rail for as long as the author stays in it; toggling there
-  // is temporary and never touches the saved preference (cookie).
-  const [preferredOpen, setPreferredOpen] = useState(chrome.sidebarOpen);
-  const [compact, setCompact] = useState(false);
-  const [compactOpen, setCompactOpen] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(max-width: 1023px)');
-    const update = () => { setCompact(media.matches); setCompactOpen(false); };
-    update(); media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [wasEditor, setWasEditor] = useState(editor);
-  if (wasEditor !== editor) {
-    setWasEditor(editor);
-    if (editor) setEditorOpen(false);
-  }
-  const onOpenChange = useCallback((next: boolean) => {
-    if (editor) {
-      setEditorOpen(next);
-      return;
-    }
-    if (compact) { setCompactOpen(next); return; }
-    setPreferredOpen(next);
-    persistSidebarState(next);
-  }, [editor, compact]);
-
   if (reviewWorkbench) return <CanvasProvider theme={chrome.theme} nonce={nonce}>
     <StaffTitleContext.Provider value={registerTitle}>
-      <div className="vf-staff vf-canvas canvas-review-shell" data-workspace={workspace} data-theme={workspaceThemeAttribute(chrome.theme)}>
+      <div className="vf-staff vf-canvas canvas-review-shell" data-workspace={workspace} data-staff-scope={activeScope ? scopeKey(activeScope) : undefined} data-theme={workspaceThemeAttribute(chrome.theme)}>
         <main id={mainId} tabIndex={-1} className="min-w-0 outline-none">{children}</main>
       </div>
     </StaffTitleContext.Provider>
@@ -210,12 +147,10 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
 
   return (
     <CanvasProvider theme={chrome.theme} nonce={nonce}><StaffTitleContext.Provider value={registerTitle}>
-      <StaffScopeTransitionContext.Provider value={{ state: scopeState, queued: scopeQueued, compact, request: requestScope }}><SidebarProvider
-        open={editor ? editorOpen : compact ? compactOpen : preferredOpen}
-        onOpenChange={onOpenChange}
+      <SidebarProvider open={false} keyboardShortcut={false}
         className="vf-staff vf-canvas bg-background text-foreground"
         data-theme={workspaceThemeAttribute(chrome.theme)}
-        data-workspace={workspace}
+        data-workspace={workspace} data-staff-scope={activeScope ? scopeKey(activeScope) : undefined}
         inert={scopeState.switching || undefined}
       >
         <a
@@ -225,29 +160,26 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
           {common("skipToContent")}
         </a>
         <GlobalNavigation studio={entries.studio} grading={entries.grading} admin={entries.admin} onAccount={account.onAccount} accountOpen={account.open} accountControls={ACCOUNT_TRAY_ID} onCourses={openCourses} coursesOpen={coursesOpen} coursesControls={COURSES_TRAY_ID} />
-        <StaffDrawer compact={compact} label={navigation.label} visibilityRef={drawerVisible} onOpened={drawerOpened} onClosed={finishDrawerHandoff} navigation={<StaffSidebar
-          workspace={workspace}
+        <StaffDrawer label={navigation.label} visibilityRef={drawerVisible} onOpened={drawerOpened} onClosed={finishDrawerHandoff} navigation={<StaffSidebar
           navigation={navigation}
           entries={entries}
-          scopeOptions={scopeOptions}
-          activeScope={activeScope}
-          identity={chrome.identity}
-          theme={chrome.theme}
-          onAccount={() => { if (!scopeState.pending && !scopeQueued) drawerHandoff.current = { kind: 'account', identity: latestScopeIdentity.current }; }}
+          onAccount={() => { if (!scopeState.pending) drawerHandoff.current = { kind: 'account', identity: latestScopeIdentity.current }; }}
           accountOpen={account.open}
-          onCourses={() => { if (!scopeState.pending && !scopeQueued) drawerHandoff.current = { kind: 'courses', identity: latestScopeIdentity.current }; }}
+          onCourses={() => { if (!scopeState.pending) drawerHandoff.current = { kind: 'courses', identity: latestScopeIdentity.current }; }}
           coursesOpen={coursesOpen}
-          onNavigateRequest={requestSidebarNavigation}
+          onNavigateRequest={requestWorkspaceNavigation}
         />}>
         <SidebarInset className={cn(courseWorkspace && "vf-staff-course-editor")} data-editor={editor ? "" : undefined}>
-          <header className="sticky top-0 z-20 box-content flex h-14 shrink-0 items-center border-b border-border bg-background px-4 leading-[1.4]">
+          <header className="staff-banner">
             <StaffTopBar
               workspace={workspace}
               permissions={permissions}
               entries={entries}
               activeScope={activeScope}
               scopeOptions={scopeOptions}
-              theme={chrome.theme}
+              onNavigate={requestWorkspaceNavigation}
+              scopeState={scopeState}
+              requestScope={requestScope}
               pathname={pathname}
               navigation={navigation}
               currentTitle={recordTitle?.pathname === pathname ? recordTitle.title : undefined}
@@ -258,7 +190,7 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
             id={mainId}
             tabIndex={-1}
             className={cn(
-              "min-w-0 flex-1 scroll-mt-[57px] outline-none",
+              "min-w-0 flex-1 outline-none",
               editor ? "px-3 py-3 sm:px-4 lg:px-6" : "w-full p-4 md:p-6",
             )}
           >
@@ -270,7 +202,7 @@ export function StaffWorkspaceShell({ workspace, chrome, permissions, scopeOptio
         <CoursesTray open={coursesOpen} onOpenChange={setCoursesOpen} restoreFocus={restoreCoursesFocus} />
         <StaffScopeEffects state={scopeState} />
         <ShellRouteEffects mainId={mainId} pathname={pathname} triggerRef={triggerRef} />
-      </SidebarProvider></StaffScopeTransitionContext.Provider>
+      </SidebarProvider>
     </StaffTitleContext.Provider></CanvasProvider>
   );
 }
@@ -342,23 +274,20 @@ function ShellRouteEffects({ mainId, pathname, triggerRef }: { mainId: string; p
   return null;
 }
 
-/** Desktop navigation is static: native DrawerTray always autofocuses its Dialog.
- * Keep that focus region for overlay navigation and retain the content subtree on resize. */
-function StaffDrawer({ label, navigation, children, compact, onClosed, onOpened, visibilityRef }: { label: string; navigation: ReactNode; children: ReactNode; compact: boolean; onClosed?: () => void; onOpened?: () => void; visibilityRef: RefObject<boolean> }) {
-  const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar();
-  const visible = isMobile ? openMobile : open;
-  const overlay = compact || isMobile;
+/** Only the mobile drawer needs a focus trap. Keep the page mounted on resize. */
+function StaffDrawer({ label, navigation, children, onClosed, onOpened, visibilityRef }: { label: string; navigation: ReactNode; children: ReactNode; onClosed: () => void; onOpened: () => void; visibilityRef: RefObject<boolean> }) {
+  const { isMobile, openMobile, setOpenMobile } = useSidebar();
+  const visible = isMobile && openMobile;
+  useEffect(() => { if (!isMobile) setOpenMobile(false); }, [isMobile, setOpenMobile]);
   visibilityRef.current = visible;
   const mountRef = useRef<HTMLDivElement | null>(null);
   const wasVisible = useRef(visible);
   useEffect(() => { if (visible && !wasVisible.current) onOpened?.(); wasVisible.current = visible; }, [onOpened, visible]);
-  return <div className="canvas-staff-drawer" style={{ display: 'grid', gridTemplateColumns: !overlay && visible ? '208px minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
-    {!overlay && visible && <div>{navigation}</div>}
-    <div ref={mountRef} className="canvas-staff-overlay-mount" data-open={overlay && visible || undefined} />
-    {/* Keep the overlay's portal lifecycle independent of DrawerLayout's measured
-        inline/overlay context. Moving an already-mounted native DrawerTray
-        between those contexts can retain its exited transition after resize. */}
-    <Tray key={overlay ? 'overlay' : 'inline'} mountNode={() => mountRef.current} label={label} open={overlay && visible} placement="start" size="small" border={false} themeOverride={{ widthSm: '208px', padding: '0' }} onDismiss={() => isMobile ? setOpenMobile(false) : setOpen(false)} shouldContainFocus shouldReturnFocus shouldCloseOnDocumentClick onExited={onClosed}>{navigation}</Tray>
+  return <div className="canvas-staff-drawer">
+    <div ref={mountRef} className="canvas-staff-overlay-mount" data-open={visible || undefined} />
+    <Tray mountNode={() => mountRef.current} label={label} open={visible} placement="start" size="small" border={false}
+      themeOverride={{ widthSm: '208px', padding: '0' }} onDismiss={() => setOpenMobile(false)}
+      shouldContainFocus shouldReturnFocus shouldCloseOnDocumentClick onExited={onClosed}>{navigation}</Tray>
     <div style={{ minWidth: 0 }}>{children}</div>
   </div>;
 }
@@ -366,16 +295,7 @@ function StaffDrawer({ label, navigation, children, compact, onClosed, onOpened,
 
 /** Persistent scope operation: never owned by the disposable navigation drawer. */
 function StaffScopeEffects({ state }: { state: ScopeChange }) {
-  const { isMobile, setOpen, setOpenMobile } = useSidebar();
   const surface = useWorkspaceSurfaceTheme();
-  const failureShown = useRef(false);
-  useEffect(() => {
-    if (!state.error) { failureShown.current = false; return; }
-    if (!state.pending && !failureShown.current) {
-      failureShown.current = true;
-      if (isMobile) setOpenMobile(true); else setOpen(true);
-    }
-  }, [isMobile, setOpen, setOpenMobile, state.error, state.pending]);
   useEffect(() => {
     if (!state.switching) return;
     const block = (event: KeyboardEvent) => {

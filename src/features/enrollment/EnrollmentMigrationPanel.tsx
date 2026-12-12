@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -95,7 +96,7 @@ export function EnrollmentMigrationPanel({ courses }: { courses: MigrationCourse
     try {
       setResult(
         await readApiData<Result>(
-          await fetch(
+          await staffFetch(
             `/api/v1/studio/courses/${encodeURIComponent(courseId)}/enrollments/migrate`,
             { method: "POST" },
           ),

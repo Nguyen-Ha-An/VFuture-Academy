@@ -3,17 +3,19 @@ import 'server-only';
 import type { AssignmentGradingSettings, GradingItem } from '@/content-engine/compile';
 import type { Locale } from '@/content-engine/schema/common';
 import type { Rubric } from '@/content-engine/schema/questions/base';
+import { reviewAccess } from '@/features/exams/review-policy';
+import { gradeAttempt } from '@/features/exams/manual-grading';
 import type { ExamAnswerRecord, ExamAttemptRecord } from '@/features/exams/types';
 import {
+  assignmentRubric,
   parseAssignmentGradingSettings,
   parseSubmissionGradingItem,
   parseSubmissionQueueSubmission,
-  encodeQueueCursor,
-  queue as readSubmissionQueue,
 } from '@/features/submissions/service';
-import type { SubmissionQueueFilter, SubmissionQueuePage, SubmissionQueueSubmission } from '@/features/submissions/contracts';
+import type { SubmissionQueueSubmission } from '@/features/submissions/contracts';
 import { safeInternalHref } from '@/features/instructor-grading/safe-url';
-import { routes } from '@/lib/routes';
+import { gradingQueue, gradingQueueCursorAfter, parseGradingQueueFilter, type GradingQueueFilter, type GradingQueuePage } from './queue';
+import { workbenchHref } from './queue-navigation';
 import { localizeOutlineTitle, versionTitles } from './titles';
 import { canGradeSubmissionBranch } from '@/features/submissions/permissions';
 import { assertCourseTeaching } from '@/features/teaching/assignments';
@@ -59,6 +61,8 @@ export type ExamGradingQuestion = {
   type: string;
   prompt: unknown;
   grading: unknown;
+  manual: boolean;
+  maxPoints: number;
   answer: unknown;
   result: ExamAnswerRecord['result'];
   manualPoints: number | null;
@@ -106,6 +110,7 @@ export type ExamGradingDetail = {
     /** Grading completion. Never set by releasing an answer key. */
     resultAvailableAt: string | null;
     integrityEventCount: number;
+    review?: ReturnType<typeof reviewAccess>;
   };
   manualGrading: ExamManualGradingProgress;
   source: {
@@ -185,7 +190,7 @@ function assignmentDetail(
     historicalSourceUnavailable();
   }
   const settings = parseAssignmentGradingSettings(source.grading.assignments?.[submission.assignmentId]);
-  const rubric = source.grading.rubrics[submission.assignmentId] ?? null;
+  const rubric = assignmentRubric(source.grading, submission.assignmentId);
   const availableLocales = (['vi', 'en'] as const).filter((locale) => source.renders[locale] !== undefined);
   const locale = source.renders[preferredLocale] !== undefined
     ? preferredLocale
@@ -214,24 +219,6 @@ function assignmentDetail(
   };
 }
 
-function manualGradingProgress(
-  questions: readonly ExamGradingQuestion[],
-): ExamManualGradingProgress {
-  // A manual question is one the grader owns: it either still reports
-  // `pending_manual` from automatic grading, or it already carries a manual score.
-  const manual = questions.filter((question) =>
-    question.result?.status === 'pending_manual' || question.manualPoints !== null);
-  const outstanding = manual
-    .filter((question) => question.manualPoints === null || question.result === null)
-    .map((question) => question.questionId);
-  return {
-    total: manual.length,
-    scored: manual.length - outstanding.length,
-    outstanding,
-    complete: manual.length > 0 && outstanding.length === 0,
-  };
-}
-
 function examDetail(
   entry: NonNullable<Awaited<ReturnType<GradingDetailRepository['getExamAttempt']>>>,
   answers: ExamAnswerRecord[],
@@ -239,46 +226,38 @@ function examDetail(
   const { attempt } = entry;
   if (!attempt.questionSet?.sections?.length || !attempt.questionSet.learner
     || !attempt.gradingSnapshot?.questions) historicalSourceUnavailable();
-  const byQuestion = new Map(answers.map((answer) => [answer.questionId, answer]));
-  function lineageFor(questionId:string):string[] {
-    const lineage=[questionId];let cursor=attempt.gradingSnapshot.questions[questionId];
-    while(cursor?.parentId&&!lineage.includes(cursor.parentId)){lineage.unshift(cursor.parentId);cursor=attempt.gradingSnapshot.questions[cursor.parentId];}
-    return lineage;
-  }
-  function descendants(questionId:string,visited=new Set<string>()):string[] {
-    if(visited.has(questionId))return [];visited.add(questionId);
-    return [questionId,...(attempt.gradingSnapshot.questions[questionId]?.children??[]).flatMap(child=>descendants(child.id,visited))];
-  }
-  function nestedResult(result:ExamAnswerRecord['result'],id:string):ExamAnswerRecord['result'] {
-    if(!result)return null;if(result.questionId===id)return result;
-    for(const child of result.children??[]){const found=nestedResult(child,id);if(found)return found;}return null;
-  }
-  const questions = attempt.questionSet.sections.flatMap((section) =>
-    section.questionIds.flatMap(id=>descendants(id)).map((questionId, order): ExamGradingQuestion => {
-      const grading = attempt.gradingSnapshot.questions[questionId];
-      const prompt = findNode(attempt.questionSet.learner, questionId);
-      if (!grading || !prompt) historicalSourceUnavailable();
-      const lineage=lineageFor(questionId);
-      const top=byQuestion.get(lineage[0]);const answer=byQuestion.get(questionId);
-      let value=top?.answer??null;
-      for(const childId of lineage.slice(1))value=record(value)?.[childId]??null;
-      const contextBlocks=lineage.slice(0,-1).flatMap(id=>{
-        const shared=record(findNode(attempt.questionSet.learner,id)?.sharedContent);
-        return Array.isArray(shared?.blocks)?shared.blocks:[];
-      });
-      return {
-        questionId, sectionId: section.id, order,
-        ...(contextBlocks.length?{context:{blocks:structuredClone(contextBlocks)}}:{}),
-        type: typeof prompt.type === 'string' ? prompt.type : grading.type,
-        prompt: structuredClone(prompt), grading: structuredClone(grading),
-        answer: structuredClone(answer?.answer??value),
-        result: structuredClone(answer?.result??nestedResult(top?.result??null,questionId)),
-        manualPoints: answer?.manualPoints ?? null,
-        manualFeedback: answer?.manualFeedback ? structuredClone(answer.manualFeedback) : null,
-        gradedBy: answer?.gradedBy ?? null,
-        updatedAt: answer?.updatedAt.toISOString() ?? null,
-      };
-    }));
+  const graded = (() => {
+    try {
+      return gradeAttempt(attempt, answers);
+    } catch {
+      historicalSourceUnavailable();
+    }
+  })();
+  const questions = Array.from(graded.questions, ([questionId, row]): ExamGradingQuestion => {
+    const prompt = findNode(attempt.questionSet.learner, questionId);
+    if (!prompt) historicalSourceUnavailable();
+    const contextBlocks = row.parents.flatMap((id) => {
+      const shared = record(findNode(attempt.questionSet.learner, id)?.sharedContent);
+      return Array.isArray(shared?.blocks) ? shared.blocks : [];
+    });
+    const manual = row.pending !== null;
+    const draft = manual ? row.stored : undefined;
+    // Recalculate draft totals for groups, but retain the recorded results on final attempts.
+    const result = attempt.status === 'pending_manual' ? row.result : row.submittedResult ?? row.stored?.result ?? null;
+    return {
+      questionId, sectionId: row.sectionId, order: row.order,
+      ...(contextBlocks.length ? { context: { blocks: structuredClone(contextBlocks) } } : {}),
+      type: row.grading.type,
+      prompt: structuredClone(prompt), grading: structuredClone(row.grading),
+      answer: structuredClone(row.answer), result: structuredClone(result),
+      manual, maxPoints: result?.maxPoints ?? row.result.maxPoints,
+      manualPoints: draft?.manualPoints ?? null,
+      manualFeedback: structuredClone(draft?.manualFeedback ?? null),
+      gradedBy: draft?.gradedBy ?? null,
+      updatedAt: row.stored?.updatedAt.toISOString() ?? null,
+    };
+  });
+  const total = questions.filter((question) => question.manual).length;
   return {
     kind: 'exam',
     learnerName: entry.learnerName,
@@ -300,8 +279,13 @@ function examDetail(
       releasedAt: attempt.releasedAt?.toISOString() ?? null,
       resultAvailableAt: attempt.resultAvailableAt?.toISOString() ?? null,
       integrityEventCount: entry.integrityEventCount,
+      ...(attempt.gradingSnapshot.exam?.review
+        ? { review: reviewAccess(attempt, attempt.gradingSnapshot.exam.review, new Date()) } : {}),
     },
-    manualGrading: manualGradingProgress(questions),
+    manualGrading: {
+      total, scored: total - graded.outstanding.length,
+      outstanding: graded.outstanding, complete: total > 0 && !graded.pendingManual,
+    },
     source: {
       locale: attempt.questionSet.locale,
       defaultLocale: attempt.questionSet.defaultLocale,
@@ -458,10 +442,6 @@ type WorkbenchQueryResult = { data: unknown; error: unknown };
 export interface WorkbenchQuery extends PromiseLike<WorkbenchQueryResult> {
   select(columns: string): WorkbenchQuery;
   eq(column: string, value: unknown): WorkbenchQuery;
-  is(column: string, value: null): WorkbenchQuery;
-  or(filters: string): WorkbenchQuery;
-  order(column: string, options?: { ascending?: boolean }): WorkbenchQuery;
-  limit(count: number): WorkbenchQuery;
   maybeSingle(): PromiseLike<WorkbenchQueryResult>;
 }
 export interface WorkbenchDatabase { from(table: string): WorkbenchQuery }
@@ -479,16 +459,9 @@ export type GradingWorkbenchContextInput = {
 
 export type GradingWorkbenchContextDependencies = {
   database?: WorkbenchDatabase;
-  queue?: (actor: Actor, filter: SubmissionQueueFilter) => Promise<SubmissionQueuePage>;
+  queue?: (actor: Actor, filter: GradingQueueFilter, locale: Locale) => Promise<Pick<GradingQueuePage, 'items' | 'nextCursor'>>;
   titles?: typeof versionTitles;
 };
-
-const WORKBENCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/**
- * Extra queue pages read while a post-fetch filter leaves a page empty. The Waiting filter is
- * narrowed in the database, so one page almost always answers; this only bounds the rare case.
- */
-const NEXT_QUEUE_PAGES = 1;
 
 function searchValue(search: GradingWorkbenchContextInput['search'], key: string): string | undefined {
   const value = search?.[key];
@@ -498,11 +471,6 @@ function searchValue(search: GradingWorkbenchContextInput['search'], key: string
 
 function nonEmptyText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
-}
-
-/** The submission queue's own keyset cursor, positioned after this submission. */
-function queueCursorAfter(submittedAt: string, id: string): string {
-  return encodeQueueCursor({ submittedAt, id });
 }
 
 async function workbenchTitles(
@@ -524,93 +492,50 @@ async function workbenchTitles(
   }
 }
 
-async function nextAssignmentHref(
+async function nextGradingHref(
   input: GradingWorkbenchContextInput,
   current: { id: string; submittedAt: string | null },
   readQueue: NonNullable<GradingWorkbenchContextDependencies['queue']>,
 ): Promise<string | null> {
-  const back = safeInternalHref(searchValue(input.search, 'back'));
-  // The queue filter travels in `back` (the list the grader came from); the workbench's own
-  // `branchId` is the record's school, not the filter.
-  const backQuery = back && new URL(back, 'http://internal.invalid').pathname.endsWith('/queue')
-    ? new URL(back, 'http://internal.invalid').searchParams
-    : null;
-  const courseId = backQuery?.get('courseId') || searchValue(input.search, 'courseId');
-  const assignmentId = backQuery?.get('assignmentId') || searchValue(input.search, 'assignmentId');
-  const branchId = backQuery?.get('branchId') || input.scopeBranchId || undefined;
-  const filter: SubmissionQueueFilter = {
-    status: 'pending',
-    ...(branchId ? { branchId } : {}),
-    ...(courseId ? { courseId } : {}),
-    ...(assignmentId ? { assignmentId } : {}),
-  };
-  const firstOther = async (cursor?: string): Promise<SubmissionQueueSubmission | null> => {
-    let next = cursor;
-    for (let page = 0; page <= NEXT_QUEUE_PAGES; page += 1) {
-      const result = await readQueue(input.actor, { ...filter, ...(next ? { cursor: next } : {}) });
-      const found = result.items.find((item) => item.id !== current.id);
-      if (found) return found;
-      if (!result.nextCursor) return null;
-      next = result.nextCursor;
-    }
-    return null;
-  };
   try {
-    const after = current.submittedAt && WORKBENCH_UUID.test(current.id)
-      ? await firstOther(queueCursorAfter(current.submittedAt, current.id))
-      : null;
-    // Nothing waits after this one: go back to the oldest one still waiting (the grader may
-    // have skipped it), never to this record itself.
+    const back = safeInternalHref(searchValue(input.search, 'back'));
+    const list = back ? new URL(back, 'http://internal.invalid') : null;
+    // The detail URL's branch identifies the row, which may have come from a
+    // multi-school queue. Only the list and active scope constrain the next row.
+    const params = list?.pathname === '/grading/queue' ? list.searchParams : new URLSearchParams();
+    if (list?.pathname !== '/grading/queue') {
+      for (const key of ['courseId', 'courseVersionId', 'itemId', 'assessmentId', 'assignmentId', 'exam']) {
+        const value = searchValue(input.search, key) ?? list?.searchParams.get(key);
+        if (value) params.set(key, value);
+      }
+      if (list?.pathname === '/grading/assessments') {
+        params.set('kind', input.kind === 'assignments' ? 'assignment' : 'exam');
+        const school = list.searchParams.get('branchId') || searchValue(input.search, 'branchId');
+        if (school) params.set('branchId', school);
+      }
+    }
+    const filter = parseGradingQueueFilter(params);
+    if (input.scopeBranchId && filter.branchId && input.scopeBranchId !== filter.branchId) return null;
+    if (input.scopeBranchId) filter.branchId = input.scopeBranchId;
+    // Completed-only lists are for review. Never send a grader to completed
+    // work, including when browsing the combined "All statuses" list.
+    if (filter.status && ['completed', 'approved', 'changes_requested', 'graded'].includes(filter.status)) return null;
+    if (!filter.status || filter.status === 'all') filter.status = 'pending';
+    delete filter.cursor;
+    filter.limit = 2;
+    const kind = input.kind === 'assignments' ? 'assignment' : 'exam';
+    const firstOther = async (cursor?: string) => {
+      const result = await readQueue(input.actor, cursor ? { ...filter, cursor } : filter, input.locale);
+      return result.items.find(item => item.kind !== kind || item.id !== current.id);
+    };
+    const after = current.submittedAt
+      ? await firstOther(gradingQueueCursorAfter(current.submittedAt, kind, current.id))
+      : undefined;
+    // Wrap to earlier skipped work, preserving the original page for Back.
     const next = after ?? await firstOther();
-    if (!next) return null;
-    return routes.grading.assignment(next.id, {
-      ...(next.branchId ? { branchId: next.branchId } : {}),
-      ...(courseId ? { courseId } : {}),
-      ...(assignmentId ? { assignmentId } : {}),
-      ...(searchValue(input.search, 'status') ? { status: searchValue(input.search, 'status') } : {}),
-      ...(back ? { back } : {}),
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function nextExamHref(
-  input: GradingWorkbenchContextInput,
-  current: { id: string; courseVersionId: string; itemId: string; branchId: string | null; submittedAt: string | null },
-  database: WorkbenchDatabase,
-): Promise<string | null> {
-  const back = safeInternalHref(searchValue(input.search, 'back'));
-  const pending = () => {
-    let query = database.from('exam_attempts')
-      .select('id,branch_id,submitted_at')
-      .eq('status', 'pending_manual')
-      .eq('course_version_id', current.courseVersionId)
-      .eq('item_id', current.itemId);
-    query = current.branchId === null
-      ? query.is('branch_id', null)
-      : query.eq('branch_scope_known', true).eq('branch_id', current.branchId);
-    return query;
-  };
-  const firstOther = async (after: boolean): Promise<Record<string, unknown> | null> => {
-    let query = pending();
-    if (after && current.submittedAt) {
-      query = query.or(`submitted_at.gt.${current.submittedAt},and(submitted_at.eq.${current.submittedAt},id.gt.${current.id})`);
-    }
-    const result = await query.order('submitted_at', { ascending: true }).order('id', { ascending: true }).limit(2);
-    if (result.error || !Array.isArray(result.data)) throw new Error('Next exam attempt read failed');
-    return result.data.map(record).find((row) => row && row.id !== current.id) ?? null;
-  };
-  try {
-    const next = (current.submittedAt ? await firstOther(true) : null) ?? await firstOther(false);
-    const nextId = nonEmptyText(next?.id);
-    if (!nextId) return null;
-    return routes.grading.exam(nextId, {
-      ...(nonEmptyText(next?.branch_id) ? { branchId: next!.branch_id as string } : {}),
-      ...(searchValue(input.search, 'courseId') ? { courseId: searchValue(input.search, 'courseId') } : {}),
-      ...(searchValue(input.search, 'exam') ? { exam: searchValue(input.search, 'exam') } : {}),
-      ...(back ? { back } : {}),
-    });
+    // Assessment links may carry pinned version and item only on the workbench
+    // URL. Keep them through a second Next without altering the return target.
+    return next ? workbenchHref(next, back, list?.pathname === '/grading/assessments' ? filter : undefined) : null;
   } catch {
     return null;
   }
@@ -647,28 +572,10 @@ export async function gradingWorkbenchHeader(
     return empty;
   }
   try {
-    if (input.kind === 'assignments') {
-      const result = await database.from('assignment_submissions')
-        .select('id,course_version_id,item_id,submitted_at,branch_id,branch_scope_known')
-        .eq('id', input.id)
-        .maybeSingle();
-      const row = result.error ? null : record(result.data);
-      const id = nonEmptyText(row?.id);
-      if (!row || !id) return empty;
-      if (!canGradeSubmissionBranch(input.actor, recordBranch(row))) return empty;
-      const versionId = nonEmptyText(row.course_version_id);
-      if (!versionId) return empty;
-      const version = await database.from('course_versions').select('course_id').eq('id', versionId).maybeSingle();
-      const courseId = nonEmptyText(record(version.data)?.course_id);
-      if (version.error || !courseId) return empty;
-      await assertCourseTeaching(input.actor, 'submission.grade', courseId, recordBranch(row));
-      // Started before the titles are awaited, so both reads overlap.
-      const nextHref = nextAssignmentHref(input, { id, submittedAt: nonEmptyText(row.submitted_at) }, dependencies.queue ?? readSubmissionQueue);
-      const titles = await workbenchTitles(loadTitles, nonEmptyText(row.course_version_id), nonEmptyText(row.item_id), input.locale);
-      return { titles, nextHref };
-    }
-    const result = await database.from('exam_attempts')
-      .select('id,course_version_id,item_id,branch_id,branch_scope_known,submitted_at')
+    const assignment = input.kind === 'assignments';
+    const columns = 'id,course_version_id,item_id,branch_id,branch_scope_known,submitted_at';
+    const result = await database.from(assignment ? 'assignment_submissions' : 'exam_attempts')
+      .select(assignment ? columns : columns + ',started_at')
       .eq('id', input.id)
       .maybeSingle();
     const row = result.error ? null : record(result.data);
@@ -677,12 +584,15 @@ export async function gradingWorkbenchHeader(
     const itemId = nonEmptyText(row?.item_id);
     if (!row || !id || !courseVersionId || !itemId) return empty;
     const branchId = recordBranch(row);
-    if (!canViewExam(input.actor, branchId)) return empty;
+    if (input.scopeBranchId && input.scopeBranchId !== branchId) return empty;
+    if (assignment ? !canGradeSubmissionBranch(input.actor, branchId) : !canViewExam(input.actor, branchId)) return empty;
     const version = await database.from('course_versions').select('course_id').eq('id', courseVersionId).maybeSingle();
     const courseId = nonEmptyText(record(version.data)?.course_id);
     if (version.error || !courseId) return empty;
     await assertCourseTeaching(input.actor, 'submission.grade', courseId, branchId);
-    const nextHref = nextExamHref(input, { id, courseVersionId, itemId, branchId, submittedAt: nonEmptyText(row.submitted_at) }, database);
+    // Historical exams can lack submitted_at. Use the same sort key as grading_workload.
+    const submittedAt = nonEmptyText(row.submitted_at) ?? nonEmptyText(row.started_at);
+    const nextHref = nextGradingHref(input, { id, submittedAt }, dependencies.queue ?? gradingQueue);
     const titles = await workbenchTitles(loadTitles, courseVersionId, itemId, input.locale);
     return { titles, nextHref };
   } catch {

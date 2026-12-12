@@ -1,6 +1,8 @@
 import { learnerQuestionResult } from '@/content-engine/grading/learner-result';
 import type { GradingItem, GradingQuestion, LearnerItem } from '../../content-engine/compile';
-import { applyScoringPolicy, gradeAll, gradeQuestion, round2, type QuestionResult } from '../../content-engine/grading';
+import { reviewAccess } from './review-policy';
+import { gradeAttempt, manualResult } from './manual-grading';
+import { applyScoringPolicy, round2, type QuestionResult } from '../../content-engine/grading';
 import { buildRevealed } from '../../content-engine/render/preview-runtime';
 import type { RevealedInfo } from '../../content-engine/render/runtime';
 import { seededShuffle } from '../../content-engine/render/shuffle';
@@ -369,17 +371,6 @@ function learnerWithDraws(
   };
 }
 
-const revealAllowed = (policy: 'immediately' | 'on_release' | 'never', released: boolean) =>
-  policy === 'immediately' || (policy === 'on_release' && released);
-
-function groupStatus(children: QuestionResult[]): QuestionResult['status'] {
-  const statuses = new Set(children.map((child) => child.status));
-  if (statuses.has('pending_manual')) return 'pending_manual';
-  if (children.every((child) => child.status === 'incomplete')) return 'incomplete';
-  if (children.every((child) => child.status === 'correct' || child.status === 'self_assessed')) return 'correct';
-  return children.some((child) => child.points > 0) ? 'partial' : 'incorrect';
-}
-
 function localizedManualFeedback(
   value: unknown,
   locale: ExamActor['locale'],
@@ -392,112 +383,6 @@ function localizedManualFeedback(
   return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : null;
 }
 
-function applyManualResults(
-  result: QuestionResult,
-  manualResults: ReadonlyMap<string, QuestionResult>,
-): QuestionResult {
-  const manual = manualResults.get(result.questionId);
-  if (manual) return structuredClone(manual);
-  if (!result.children) return result;
-  const children = result.children.map((child) => applyManualResults(child, manualResults));
-  return {
-    ...result,
-    status: groupStatus(children),
-    points: round2(children.reduce((sum, child) => sum + child.points, 0)),
-    maxPoints: children.reduce((sum, child) => sum + child.maxPoints, 0),
-    children,
-  };
-}
-
-/** The stored result for a manually scored question, derived from the pinned rubric. */
-function manualResult(pending: QuestionResult, points: number): QuestionResult {
-  return {
-    ...pending,
-    points: round2(points),
-    status: points >= pending.maxPoints ? 'correct' : points > 0 ? 'partial' : 'incorrect',
-  };
-}
-
-/** Every manual question in the pinned snapshot, including question-group children. */
-function manualQuestionIds(
-  attempt: ExamAttemptRecord,
-  answers: readonly ExamAnswerRecord[],
-): string[] {
-  return allQuestionIds(attempt)
-    .flatMap((id) => {
-      const question = attempt.gradingSnapshot.questions[id];
-      return question ? flattenGrading(question) : [];
-    })
-    .filter((question) => {
-      const located = nestedAnswerValue(question, attempt.gradingSnapshot.questions, answers);
-      return located !== null
-        && gradeQuestion(question, located.answer).status === 'pending_manual';
-    })
-    .map((question) => question.id);
-}
-
-/** Manual questions with no stored score yet, for the caller to highlight. */
-function outstandingManualQuestions(
-  attempt: ExamAttemptRecord,
-  answers: readonly ExamAnswerRecord[],
-): string[] {
-  const byId = new Map(answers.map((answer) => [answer.questionId, answer]));
-  return manualQuestionIds(attempt, answers).filter((id) => {
-    const stored = byId.get(id);
-    return stored?.manualPoints == null || stored.result === null;
-  });
-}
-
-/**
- * A stored draft score could have been written against a different pinned rubric, or
- * by a client that bypassed the draft endpoint. Completion re-checks the range so a
- * finalized total can never exceed the question it came from.
- */
-function assertManualScoresInRange(
-  attempt: ExamAttemptRecord,
-  answers: readonly ExamAnswerRecord[],
-): void {
-  const byId = new Map(answers.map((answer) => [answer.questionId, answer]));
-  for (const questionId of manualQuestionIds(attempt, answers)) {
-    const stored = byId.get(questionId);
-    const question = attempt.gradingSnapshot.questions[questionId];
-    if (stored?.manualPoints == null || !question) continue;
-    const located = nestedAnswerValue(question, attempt.gradingSnapshot.questions, answers);
-    const maxPoints = located ? gradeQuestion(question, located.answer).maxPoints : 0;
-    if (!Number.isFinite(stored.manualPoints) || stored.manualPoints < 0 || stored.manualPoints > maxPoints) {
-      throw new RangeError(
-        `Stored manual points for "${questionId}" must be between 0 and ${maxPoints}.`,
-      );
-    }
-  }
-}
-
-function gradeAttempt(
-  attempt: ExamAttemptRecord,
-  answers: readonly ExamAnswerRecord[],
-) {
-  const questions = allQuestionIds(attempt)
-    .map((id) => attempt.gradingSnapshot.questions[id])
-    .filter((question): question is GradingQuestion => question !== undefined);
-  const answerValues = Object.fromEntries(answers.map((answer) => [answer.questionId, answer.answer]));
-  const base = gradeAll(questions, answerValues);
-  const manualResults = new Map(
-    answers
-      .filter((answer): answer is ExamAnswerRecord & { result: QuestionResult } =>
-        answer.manualPoints !== null && answer.result !== null)
-      .map((answer) => [answer.questionId, answer.result]),
-  );
-  const results = base.results.map((result) => applyManualResults(result, manualResults));
-  const points = round2(results.reduce((sum, result) => sum + result.points, 0));
-  const maxPoints = results.reduce((sum, result) => sum + result.maxPoints, 0);
-  return {
-    results,
-    points,
-    maxPoints,
-    percent: maxPoints ? round2((points / maxPoints) * 100) : 0,
-    pendingManual: results.some((result) => result.status === 'pending_manual'),
-  };
-}
 
 function toStartResult(
   attempt: ExamAttemptRecord,
@@ -550,8 +435,8 @@ function toSubmitResult(attempt: ExamAttemptRecord): ExamSubmitResult {
   // `showScore` withholding setting cannot hide a result the learner now owns.
   // The legacy `immediately` branch additionally requires a fully graded attempt:
   // an attempt still awaiting manual work must not leak its partial auto score.
-  const showScore = attempt.resultAvailableAt !== null
-    || (attempt.status === 'graded' && exam.review.showScore === 'immediately');
+  const showScore = attempt.status === 'graded'
+    && (attempt.resultAvailableAt !== null || exam.review.showScore === 'immediately');
   const reveal = buildRevealed(
     attempt.gradingSnapshot,
     allQuestionIds(attempt),
@@ -578,32 +463,6 @@ function toSubmitResult(attempt: ExamAttemptRecord): ExamSubmitResult {
       : null,
     ...(Object.keys(revealed).length ? { revealed } : {}),
   };
-}
-
-function nestedAnswerValue(
-  question: GradingQuestion,
-  gradingQuestions: GradingItem['questions'],
-  answers: readonly ExamAnswerRecord[],
-): { answer: unknown; topLevelAnswer: ExamAnswerRecord } | null {
-  const lineage = [question];
-  let cursor = question;
-  while (cursor.parentId) {
-    const parent = gradingQuestions[cursor.parentId];
-    if (!parent) return null;
-    lineage.unshift(parent);
-    cursor = parent;
-  }
-  const topLevelAnswer = answers.find((entry) => entry.questionId === lineage[0].id);
-  if (!topLevelAnswer) return null;
-  let value = topLevelAnswer.answer;
-  for (let index = 1; index < lineage.length; index += 1) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    const parent = lineage[index - 1];
-    const child = lineage[index];
-    const values = value as Record<string, unknown>;
-    value = values[child.id] ?? values[child.id.slice(parent.id.length + 1)];
-  }
-  return { answer: value, topLevelAnswer };
 }
 
 export function createExamService(dependencies: ExamServiceDependencies): ExamService {
@@ -1017,10 +876,7 @@ export function createExamService(dependencies: ExamServiceDependencies): ExamSe
     }
     const now = clock.now();
     const policy = attempt.gradingSnapshot.exam!.review;
-    const released = attempt.status === 'graded' && (
-      attempt.releasedAt !== null
-      || (policy.releaseAt !== null && now.getTime() >= Date.parse(policy.releaseAt))
-    );
+    const access = reviewAccess(attempt, policy, now);
     const storedAnswers = await repo.listAnswers(attemptId);
     const ids = allQuestionIds(attempt);
     const answerMap = new Map(storedAnswers.map((answer) => [answer.questionId, answer]));
@@ -1036,36 +892,23 @@ export function createExamService(dependencies: ExamServiceDependencies): ExamSe
       );
       return feedback ? [[answer.questionId, feedback]] : [];
     }));
-    // Internal marker: grading completed under the result-availability model. It
-    // gates manual feedback and feeds the score gate, but it is not what the DTO
-    // reports, because a historical attempt can have a visible score with no
-    // timestamp and reporting `false` for it would contradict what is on screen.
-    const gradingCompleted = attempt.resultAvailableAt !== null;
-    // The projected score gate: completed grading, or the legacy pinned policy.
-    const legacyScoreVisible = attempt.status === 'graded' && revealAllowed(policy.showScore, released);
-    const showScore = gradingCompleted || legacyScoreVisible;
-    // Immediate result availability authorizes the aggregate and written feedback,
-    // not a new correctness oracle for each automatic question. Preserve the
-    // existing breakdown policy and independently configured answer review.
-    const showBreakdown = legacyScoreVisible
-      || (gradingCompleted && revealAllowed(policy.showCorrectAnswers, released));
     return {
       attemptId,
       status: attempt.status,
       late: attempt.late,
-      released,
+      released: access.released,
       locale: actor.locale,
       // Aggregate score availability; question-level review has its own gate.
-      resultsAvailable: showScore,
+      resultsAvailable: access.score,
       answers,
-      ...(showBreakdown ? { results: results.map((result) => learnerQuestionResult(result, revealAllowed(policy.showCorrectAnswers, released))) } : {}),
-      ...(showScore && attempt.points !== null && attempt.maxPoints !== null && attempt.percent !== null
+      ...(access.breakdown ? { results: results.map((result) => learnerQuestionResult(result, access.answers)) } : {}),
+      ...(access.score && attempt.points !== null && attempt.maxPoints !== null && attempt.percent !== null
         ? { score: { points: attempt.points, maxPoints: attempt.maxPoints, percent: attempt.percent } }
         : {}),
       // Manual feedback follows completed grading or an answer-key release, never
       // the legacy score policy: a pinned `showScore` says nothing about whether a
       // grader's written comments were finished.
-      ...((gradingCompleted || released) && Object.keys(manualFeedback).length > 0
+      ...(access.feedback && Object.keys(manualFeedback).length > 0
         ? { manualFeedback }
         : {}),
       revealed: buildRevealed(
@@ -1074,8 +917,8 @@ export function createExamService(dependencies: ExamServiceDependencies): ExamSe
         actor.locale,
         attempt.questionSet.defaultLocale,
         {
-          answers: revealAllowed(policy.showCorrectAnswers, released),
-          explanations: revealAllowed(policy.showExplanations, released),
+          answers: access.answers,
+          explanations: access.explanations,
         },
       ),
     };
@@ -1211,22 +1054,16 @@ export function createExamService(dependencies: ExamServiceDependencies): ExamSe
           : 'The attempt has no pending manual grade.',
       );
     }
-    const gradingQuestion = attempt.gradingSnapshot.questions[questionIdToGrade];
     const storedAnswers = await repo.listAnswers(attemptId);
-    const located = gradingQuestion
-      ? nestedAnswerValue(gradingQuestion, attempt.gradingSnapshot.questions, storedAnswers)
-      : null;
-    if (!gradingQuestion || !located) {
-      throw new ExamError('FORBIDDEN', 'The manual question is not part of this attempt.');
-    }
-    const pending = gradeQuestion(gradingQuestion, located.answer);
-    if (pending.status !== 'pending_manual') {
+    const located = gradeAttempt(attempt, storedAnswers).questions.get(questionIdToGrade);
+    const pending = located?.pending;
+    if (!located || !pending) {
       throw new ExamError('FORBIDDEN', 'Only manual questions can receive a manual grade.');
     }
     if (!Number.isFinite(points) || points < 0 || points > pending.maxPoints) {
       throw new RangeError(`Manual points must be between 0 and ${pending.maxPoints}.`);
     }
-    const existing = storedAnswers.find((answer) => answer.questionId === questionIdToGrade);
+    const existing = located.stored;
     // The status read above is advisory only. This write re-checks it under the
     // attempt-row lock that completion also takes, so a completion committing in
     // between refuses the draft instead of leaving a stored score that disagrees
@@ -1297,14 +1134,18 @@ export function createExamService(dependencies: ExamServiceDependencies): ExamSe
       const regraded = gradeAttempt(attempt, storedAnswers);
       // Nested question groups are recalculated by `gradeAttempt`, so an unscored
       // manual leaf keeps its whole group pending and is caught here.
+      if (regraded.invalid.length) {
+        const questionId = regraded.invalid[0];
+        const maxPoints = regraded.questions.get(questionId)!.result.maxPoints;
+        throw new RangeError(`Stored manual points for "${questionId}" must be between 0 and ${maxPoints}.`);
+      }
       if (regraded.pendingManual) {
         throw new ExamError(
           'MANUAL_GRADING_INCOMPLETE',
           'Every manual question needs a valid score before grading is completed.',
-          { outstanding: outstandingManualQuestions(attempt, storedAnswers) },
+          { outstanding: regraded.outstanding },
         );
       }
-      assertManualScoresInRange(attempt, storedAnswers);
       const answerById = new Map(storedAnswers.map((answer) => [answer.questionId, answer]));
       const updatedAt = clock.now();
       const resultRecords = regraded.results.map((gradedResult) => {

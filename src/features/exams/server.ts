@@ -13,7 +13,6 @@ import { award } from '@/features/xp/service';
 import { SupabaseBankSource, type BankDatabase } from './bank-source';
 import { createExamService } from './service';
 import { SupabaseExamRepo, type ExamDatabase } from './supabase-repo';
-import { pendingManualQuestionsForAttempt } from './studio';
 import { assertCourseTeaching } from '@/features/teaching/assignments';
 import { validateExamAnswerAttachments } from './attachments';
 import { createHistoricalExamReviewAuthorizer, type HistoricalReviewDatabase } from './historical-access';
@@ -23,6 +22,7 @@ import type {
   ExamItemContext,
   ExamPermission,
   LoadExamItem,
+  StudioAttemptPage,
 } from './types';
 
 type ServiceClient = ReturnType<typeof supabaseService>;
@@ -154,7 +154,7 @@ export async function learnerExamActor(userId: string): Promise<ExamActor> {
 
 export function studioExamActor(
   actor: Actor,
-  branchId: string,
+  branchId: string | null,
   permission: ExamPermission,
 ): ExamActor {
   return {
@@ -189,13 +189,11 @@ export function createServerExamService() {
     listStaffReleaseAttempts: async (actor, target) => {
       if (!actor.staffActor || !actor.branchId) throw new ApiError(403, 'FORBIDDEN', 'Teaching scope is required');
       await assertExamTeaching(database, actor.staffActor, 'exam.release', target.courseVersionId, actor.branchId);
-      const includeUnknown = hasGlobalPermission(actor.staffActor, 'teaching.scope.all')
-        && hasGlobalPermission(actor.staffActor, 'exam.release');
-      return (await repo.listStudioAttempts(target.itemId, target.courseVersionId, actor.branchId, includeUnknown))
-        .map(row => row.attempt);
+      return repo.listReleaseAttempts(target.itemId, target.courseVersionId, actor.branchId);
     },
     authorizeStaffAttempt: async (actor, permission, attempt) => {
       if (!actor.staffActor) throw new ApiError(403, 'FORBIDDEN', 'Teaching identity is required');
+      if (actor.branchId !== attempt.branchId) throw new ApiError(403, 'FORBIDDEN', 'The attempt belongs to a different school');
       await assertExamTeaching(database, actor.staffActor, permission, attempt.courseVersionId, attempt.branchId);
     },
     bank: new SupabaseBankSource(database as unknown as BankDatabase),
@@ -215,7 +213,7 @@ export function createServerExamService() {
   });
 }
 
-function attemptSummary(attempt: ExamAttemptRecord, eventCount: number) {
+function attemptSummary(attempt: Omit<ExamAttemptRecord, 'questionSet' | 'gradingSnapshot' | 'sequentialStep'>, eventCount: number) {
   return {
     attemptId: attempt.id,
     userId: attempt.userId,
@@ -309,26 +307,19 @@ export async function listStudioExamAttempts(
   itemId: string,
   branchId: string,
   courseVersionId: string,
+  page: StudioAttemptPage = { page: 1, status: 'all' },
 ) {
   const repo = new SupabaseExamRepo();
   // Resolve the pinned version before fetching or paginating any learner records.
   const permission = can(actor, 'submission.grade', { kind: 'branch', branchId }) ? 'submission.grade' : 'exam.release';
   await assertExamTeaching(supabaseService(), actor, permission, courseVersionId, branchId);
-  const includeUnassigned = hasGlobalPermission(actor, 'teaching.scope.all')
-    && hasGlobalPermission(actor, permission);
-  const attempts = (await repo.listStudioAttempts(itemId, courseVersionId, branchId, includeUnassigned)).slice(0, 50);
-  const summaries = await Promise.all(attempts.map(async ({ attempt, eventCount, learnerName }) => ({
-    ...attemptSummary(attempt, eventCount),
-    learnerName,
-    pendingManualQuestions: attempt.status === 'pending_manual'
-      ? pendingManualQuestionsForAttempt(attempt, await repo.listAnswers(attempt.id))
-      : [],
-  })));
+  const result = await repo.listStudioAttempts(itemId, courseVersionId, branchId, page);
   return {
-    attempts: summaries,
-    skipped: {
-      // Unknown-school counts are outside an ordinary teacher's assigned scope.
-      unassigned: 0,
-    },
+    ...result,
+    // Draft responses and comments belong to the separately authorized grading detail.
+    attempts: result.attempts.map(({ attempt, eventCount, learnerName, review }) => ({
+      ...attemptSummary(attempt, eventCount), learnerName, review, pendingManualQuestions: [],
+    })),
+    skipped: { unassigned: 0 },
   };
 }

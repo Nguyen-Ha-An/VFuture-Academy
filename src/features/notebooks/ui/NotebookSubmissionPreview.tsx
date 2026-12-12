@@ -1,4 +1,5 @@
 "use client";
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { NotebookViewer } from "./NotebookViewer";
@@ -24,7 +25,7 @@ export function NotebookSubmissionPreview({
       const file = await notebookJson<SignedNotebookFile>(
         `/api/v1/notebooks/submissions/${encodeURIComponent(submissionId)}`,
       );
-      const r = await fetch(file.url);
+      const r = await staffFetch(file.url);
       if (!r.ok) throw new Error();
       setValue(await r.json());
     } catch {

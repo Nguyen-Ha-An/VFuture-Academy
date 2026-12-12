@@ -1,6 +1,6 @@
 # Run an exam
 
-Exam operations are branch-scoped. Instructors and Branch Leads may operate only within branches where they hold `exam.release`; administrators may operate globally. The Studio exam navigation is not yet enabled, so the current operator workflow uses the authenticated Studio APIs.
+Open **Assignments & exams → Exams** in the grading workspace. Choose the school, course and published exam version. Grading requires `submission.grade`. Publishing review material requires `exam.release`. Each action checks access to the course and the school recorded on the attempt.
 
 For sequential exams, **Next** saves the current question or section and closes that page to further edits. Reopening the exam resumes the server-confirmed page. A learner can skip an unanswered question by advancing or finish early by submitting. Free navigation and single-page exams keep every question accessible throughout the attempt.
 
@@ -18,17 +18,16 @@ Apply `20261120000500_sequential_exam_progress.sql` before rolling out the playe
 ## During the window
 
 - Monitor application errors and capacity; do not change the published exam or its answer keys.
-- List attempts with `GET /api/v1/studio/exams/<item-id>/attempts?branchId=<branch-id>&courseVersionId=<version-id>`.
+- List attempts with `GET /api/v1/studio/exams/<item-id>/attempts?branchId=<branch-id>&courseVersionId=<version-id>&page=1&status=all`. Each page contains at most 50 attempts. Filter by `pending_manual`, `graded`, `in_progress` or `released`. Counts cover the full selection. Released attempts also appear under Graded.
 - Treat the server deadline as authoritative. Record any extension or incident decision outside the learner session.
 - Never inspect or alter a learner's answer payload directly in the database.
 
 ## Manual grading and release
 
-1. Wait for an attempt to reach `pending_manual`.
-2. For every manual question, submit points within its snapshotted maximum plus appropriate feedback to `POST /api/v1/studio/exams/attempts/<attempt-id>/manual-grade`. Include `branchId`, `questionId`, `points`, and `feedback`.
-3. Confirm the attempt becomes `graded`; partial manual grading can leave it pending.
-4. Release the branch/version cohort with `POST /api/v1/studio/exams/<item-id>/release`, passing `branchId` and `courseVersionId`.
-5. Review the returned `released` and `skipped` groups. Investigate skipped attempts rather than repeating the request blindly.
-6. Verify one learner review view and the corresponding `exam.release`/grading audit entries.
+1. Open a **Waiting to grade** attempt. Review the learner response and pinned instructions. For groups, select each eligible child. The group total includes automatically graded siblings.
+2. Save a private draft for each essay, upload, code response or deferred short answer that needs a score. Use the displayed maximum. A zero counts as a score. Blank responses and self-assessments are read-only.
+3. Choose **Complete grading** once every required question has a valid saved score. The API operation is `POST /api/v1/studio/exams/attempts/<attempt-id>/complete-grading` with an empty JSON object. Wait for the confirmed final result. The learner can then see the score and written feedback. Completed grades are locked.
+4. When the exam's review policy calls for release, confirm the school, exam and version before selecting **Release results**. This applies to eligible graded attempts on all pages, including those outside the current status filter. Answer keys, explanations and historical results follow the pinned review settings.
+5. Check the released and skipped counts. Verify a learner review and the corresponding audit records.
 
 Do not release correct answers while another authorized cohort is still inside its exam window.

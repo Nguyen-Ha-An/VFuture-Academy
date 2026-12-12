@@ -16,16 +16,6 @@ export const STAGE_TONES: Record<ContentStage, StatusTone> = {
   archived: 'outline',
 };
 
-/** Grayscale series colour per stage for the stacked "Content by type" chart. */
-export const STAGE_COLORS: Record<ContentStage, string> = {
-  draft: 'var(--chart-5)',
-  in_review: 'var(--chart-4)',
-  changes_requested: 'var(--chart-3)',
-  approved: 'var(--chart-2)',
-  published: 'var(--chart-1)',
-  archived: 'var(--border)',
-};
-
 export function isContentStage(value: string | null | undefined): value is ContentStage {
   return typeof value === 'string' && (CONTENT_STAGES as readonly string[]).includes(value);
 }

@@ -21,8 +21,8 @@ export type CourseResult = CourseworkIdentity & {
   id: string;
   kind: 'assignment' | 'exam' | 'quiz';
   status: string;
-  points: number;
-  maxPoints: number;
+  points: number | null;
+  maxPoints: number | null;
   percent: number | null;
   passed: boolean | null;
   recordedAt: string;

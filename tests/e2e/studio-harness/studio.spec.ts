@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './workspace-tools';
 import { expect, test, type Page } from '@playwright/test';
 import { compileCourse } from '../../../src/content-engine/compile';
 import { FIXTURES, fixtureResolver } from '../../../src/content-engine/fixtures';
@@ -41,10 +42,8 @@ async function mockStudioApi(page: Page) {
 }
 
 async function open(page: Page, query = '') {
-  // These contracts intentionally exercise the manual JSON editor.
-  await page.addInitScript(() => localStorage.setItem('academy.canvas.editor-mode', 'json'));
-
   await page.goto(`/studio/courses/minimal${query}`);
+  await openWorkspaceJson(page);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   if (!query.includes('readonly=1') && !query.includes('workflow=pending')) {
     await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'true');
@@ -69,7 +68,6 @@ async function replaceManifest(page: Page, value: unknown) {
 }
 
 test.describe('Studio browser harness', () => {
-  test.beforeEach(async ({ page }) => { await page.addInitScript(() => localStorage.setItem('academy.canvas.editor-mode', 'json')); });
   for (const viewport of [{ width: 1440, height: 650 }, { width: 390, height: 844 }]) {
     test(`JSON scrolls inside its pane with errors open at ${viewport.width}px`, async ({ page }) => {
       await mockStudioApi(page);
@@ -114,7 +112,7 @@ test.describe('Studio browser harness', () => {
     await open(page);
     const changed = manifestWith({ vi: 'Khóa học đã sửa', en: 'Changed course' });
     await replaceManifest(page, changed);
-    await expect(page.getByRole('heading', { name: 'Khóa học đã sửa' })).toBeVisible({ timeout: 8_000 });
+    await expect(page.locator('#studio-preview').getByRole('heading', { name: 'Khóa học đã sửa' })).toBeVisible({ timeout: 8_000 });
     expect(api.saves()).toBe(0);
     await page.getByRole('button', { name: 'Lưu nháp' }).click();
     await expect(page.getByText('Đã lưu')).toBeVisible();
@@ -149,6 +147,7 @@ test.describe('Studio browser harness', () => {
   test('keeps a large-source edit responsive while analysis runs in the worker', async ({ page }) => {
     await mockStudioApi(page);
     await page.goto('/studio/courses/minimal?lang=en&large=1');
+    await openWorkspaceJson(page);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'true');
     // Wait for the initial worker result, then position the cursor before starting
@@ -281,7 +280,7 @@ test.describe('Studio browser harness', () => {
   test('English locale renders and previews English content', async ({ page }) => {
     await mockStudioApi(page);
     await open(page, '?lang=en');
-    await expect(page.getByRole('heading', { name: 'Minimal course' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Minimal course', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible();
   });
 });

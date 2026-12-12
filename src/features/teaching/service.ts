@@ -42,15 +42,19 @@ async function availableTeachingOptions(branchId: string, locale: TeachingLocale
   });
   return {courses:[...new Map(rows.map(row=>[row.courseId,{id:row.courseId,title:row.courseTitle}])).values()],versions:rows};
 }
-export async function teachingOptions(actor: Actor, branchId: string, locale: TeachingLocale = 'vi') {
+export async function teachingOptions(
+  actor: Actor, branchId: string, locale: TeachingLocale = 'vi',
+  operation: 'assignment' | 'announcement' | 'schedule' = 'assignment',
+) {
+  const permission = `teaching.${operation}.manage` as const;
+  if (!can(actor, permission, { kind: 'branch', branchId })) throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
+  // Assignment managers can assign teachers across eligible courses. Their
+  // management grant never broadens their own teaching workspaces.
+  if (operation === 'assignment') return availableTeachingOptions(branchId, locale);
+  const scope = await teachingCourseScope(actor, permission);
   const options = await availableTeachingOptions(branchId, locale);
-  if (can(actor, 'teaching.assignment.manage', { kind: 'branch', branchId })) return options;
-  const scopes = await Promise.all([
-    teachingCourseScope(actor, 'teaching.schedule.manage'),
-    teachingCourseScope(actor, 'teaching.announcement.manage'),
-  ]);
-  const permitted = (courseId: string) => scopes.some(scope => scope.all || scope.branchIds.includes(branchId)
-    || scope.assignments.some(pair => pair.branchId === branchId && pair.courseId === courseId));
+  const permitted = (courseId: string) => scope.all || scope.branchIds.includes(branchId)
+    || scope.assignments.some(pair => pair.branchId === branchId && pair.courseId === courseId);
   return { courses: options.courses.filter(course => permitted(course.id)), versions: options.versions.filter(version => permitted(version.courseId)) };
 }
 async function assertCourseSchool(branchId: string, courseId: string) {
@@ -100,7 +104,7 @@ export async function changeAnnouncement(actor:Actor, id:string, branchId:string
     return {deleted:true};
   }
   const update = action === 'edit' ? input : action === 'publish' ? {status:'published',published_at:new Date().toISOString()} : {status:'archived'};
-  const result = await db.from('teaching_announcements').update({...update,updated_by:actor.userId,updated_at:new Date().toISOString()}).eq('id',id).eq('status',before.status).eq('revision',expectedRevision).select('*').maybeSingle();
+  const result = await db.from('teaching_announcements').update({...update,updated_by:actor.userId,updated_at:new Date().toISOString()}).eq('id',id).eq('branch_id',branchId).eq('course_id',before.course_id).eq('status',before.status).eq('revision',expectedRevision).select('*').maybeSingle();
   failure(result.error); if (!result.data) throw new ApiError(409,'STALE_ANNOUNCEMENT','Announcement changed');
   return {announcement:announcement(result.data)};
 }
@@ -123,7 +127,28 @@ export async function listSchedules(actor:Actor, branchId:string, versionId:stri
 export async function putSchedule(actor:Actor, input:z.infer<typeof ScheduleSchema>) {
   const existing = await listSchedules(actor,input.branchId,input.courseVersionId);
   if (!existing.assignments.some(a=>a.itemId===input.itemId && a.blockId===input.blockId)) return missing();
-  const result = await database().from('assignment_schedules').upsert({branch_id:input.branchId,course_version_id:input.courseVersionId,item_id:input.itemId,block_id:input.blockId,due_at:input.dueAt,updated_by:actor.userId,updated_at:new Date().toISOString()},{onConflict:'branch_id,course_version_id,item_id,block_id'}).select('*').single();
-  failure(result.error); if (!result.data) return missing();
-  return {schedule:schedule(result.data)};
+  const stale = () => new ApiError(409, 'STALE_SCHEDULE', 'Assignment deadline changed');
+  const previous = existing.schedules.find(row => row.itemId === input.itemId && row.blockId === input.blockId);
+  if ((previous?.updatedAt ?? null) !== input.expectedUpdatedAt) throw stale();
+  const table = database().from('assignment_schedules');
+  const fields = { due_at: input.dueAt, updated_by: actor.userId, updated_at: new Date().toISOString() };
+  // Check the version again in the mutation itself. Concurrent inserts are
+  // serialized by the unique constraint, including standalone (null block) tasks.
+  if (!previous) {
+    const inserted = await table.insert({
+      branch_id: input.branchId, course_version_id: input.courseVersionId,
+      item_id: input.itemId, block_id: input.blockId, ...fields,
+    }).select('*').single();
+    if (inserted.error?.code === '23505') throw stale();
+    failure(inserted.error);
+    if (!inserted.data) return missing();
+    return { schedule: schedule(inserted.data) };
+  }
+  const update = table.update(fields).eq('branch_id', input.branchId).eq('course_version_id', input.courseVersionId)
+    .eq('item_id', input.itemId).eq('updated_at', input.expectedUpdatedAt);
+  const target = input.blockId === null ? update.is('block_id', null) : update.eq('block_id', input.blockId);
+  const result = await target.select('*').maybeSingle();
+  failure(result.error);
+  if (!result.data) throw stale();
+  return { schedule: schedule(result.data) };
 }

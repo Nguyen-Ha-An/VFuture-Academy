@@ -63,9 +63,48 @@ describe('specific atomic course identity conflicts', () => {
 });
 
 describe('actual POST handler with actual createCourse service', () => {
+  it('creates a school-only manifest and gives the same school to the transactional create RPC', async () => {
+    mocks.context.mockResolvedValueOnce({ context: { actor, scope: { kind: 'branch', branchId: 'school-a' } }, service: { assignOwnership: mocks.assignOwnership } });
+    const client = database({ data: { course: { id: input.id }, draft: {} }, error: null });
+    expect((await POST(request())).status).toBe(200);
+    expect(client.rpc).toHaveBeenCalledWith('studio_create_course', expect.objectContaining({
+      p_owner_branch_id: 'school-a',
+      p_manifest: expect.objectContaining({ access: { scope: 'branches', branchIds: ['school-a'] } }),
+    }));
+    expect(mocks.assignOwnership).not.toHaveBeenCalled();
+  });
+
+  it('rejects a school scope request to create a global course before writing', async () => {
+    mocks.context.mockResolvedValueOnce({ context: { actor, scope: { kind: 'branch', branchId: 'school-a' } } });
+    const client = database({ data: null, error: null });
+    const response = await POST(request({ ...input, access: { scope: 'global' } }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.code).toBe('COURSE_AUDIENCE_INVALID');
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('keeps Central ownership when Central selects a school audience', async () => {
+    mocks.context.mockResolvedValueOnce({ context: { actor, scope: { kind: 'central' }, branches: [{ id: 'school-a' }] } });
+    const client = database({ data: { course: { id: input.id }, draft: {} }, error: null });
+    const access = { scope: 'branches', branchIds: ['school-a'] };
+    expect((await POST(request({ ...input, access }))).status).toBe(200);
+    expect(client.rpc).toHaveBeenCalledWith('studio_create_course', expect.objectContaining({
+      p_owner_branch_id: null,
+      p_manifest: expect.objectContaining({ access }),
+    }));
+  });
+
+  it('requires a Central audience before trying to create the course', async () => {
+    const client = database({ data: null, error: null });
+    const response = await POST(request(input));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.code).toBe('COURSE_AUDIENCE_REQUIRED');
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
+
   it('returns a sanitized409 envelope and does not assign ownership after the failed atomic create', async () => {
     database({ data: null, error: { code: '23505', message: pkMessage, details: 'NEVER_RETURN_DATABASE_ROW' } });
-    const response = await POST(request());
+    const response = await POST(request({ ...input, access: { scope: 'global' } }));
     expect(response.status).toBe(409);
     const body = await response.json();
     expect(body).toEqual({ error: { code: 'COURSE_EXISTS', message: 'A course with this id already exists' } });
@@ -76,26 +115,25 @@ describe('actual POST handler with actual createCourse service', () => {
   it('keeps the route permission403 distinct and never calls the create RPC', async () => {
     const client = database({ data: null, error: null });
     mocks.context.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'Permission denied'));
-    const response = await POST(request());
+    const response = await POST(request({ ...input, access: { scope: 'global' } }));
     expect(response.status).toBe(403);expect((await response.json()).error.code).toBe('FORBIDDEN');
     expect(client.rpc).not.toHaveBeenCalled();expect(mocks.assignOwnership).not.toHaveBeenCalled();
   });
 
   it('keeps RPC permission/outage failures500 instead of misreporting a duplicate', async () => {
     database({ data: null, error: { code: '42501', message: 'NEVER_RETURN_INTERNAL_PERMISSION_DETAILS' } });
-    const response = await POST(request());
+    const response = await POST(request({ ...input, access: { scope: 'global' } }));
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: { code: 'DATABASE_ERROR', message: 'Unable to create course' } });
     expect(mocks.assignOwnership).not.toHaveBeenCalled();
   });
 
-  it('accepts a new-id retry with the retained bilingual creation values and assigns only the new identity', async () => {
-    const retry = { ...input, id: 'retry-course' };
+  it('accepts a new-id retry with the retained bilingual creation values and saves Central ownership atomically', async () => {
+    const retry = { ...input, access: { scope: 'global' }, id: 'retry-course' };
     const client = database({ data: { course: { id: retry.id }, draft: { id: 'synthetic-draft' } }, error: null });
     const response = await POST(request(retry));
     expect(response.status).toBe(200);
-    expect(client.rpc).toHaveBeenCalledWith('studio_create_course', expect.objectContaining({ p_course_id: retry.id, p_manifest: expect.objectContaining({ id: retry.id, title: input.title, languages: input.languages, defaultLanguage: input.defaultLanguage, pathway: input.pathway, level: input.level }) }));
-    expect(mocks.assignOwnership).toHaveBeenCalledTimes(1);
-    expect(mocks.assignOwnership).toHaveBeenCalledWith('course', retry.id);
+    expect(client.rpc).toHaveBeenCalledWith('studio_create_course', expect.objectContaining({ p_course_id: retry.id, p_owner_branch_id: null, p_manifest: expect.objectContaining({ id: retry.id, title: input.title, languages: input.languages, defaultLanguage: input.defaultLanguage, pathway: input.pathway, level: input.level }) }));
+    expect(mocks.assignOwnership).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ export const deadlineInput = z.string().datetime().nullable();
 export const ScheduleSchema = z.object({
   branchId: z.string().min(1).max(100), courseVersionId: z.string().uuid(),
   itemId: IdSchema, blockId: IdSchema.nullable(), dueAt: deadlineInput,
+  expectedUpdatedAt: z.iso.datetime({ offset: true }).nullable().default(null),
 }).strict();
 export const AnnouncementCreateSchema = z.object({
   branchId: z.string().min(1).max(100), courseId: IdSchema,

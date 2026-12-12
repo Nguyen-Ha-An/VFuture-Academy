@@ -49,6 +49,15 @@ describe('record-bound assignment and quiz history readers', () => {
     expect(db.queries.flatMap(({ query }) => query.operations).some(([operation]) => ['insert', 'update', 'upsert'].includes(operation))).toBe(false);
   });
 
+  it('projects a historical feedback-only decision without a numeric or failing grade', async () => {
+    const db = database('assignment_submissions', { ...assignment,
+      grades: { ...grade, rubric_scores: {}, total_points: 0, max_points: 0 } });
+    const result = await createAssignmentHistoryReader(db).read(actor,
+      { courseId: 'course-owned', itemId: 'lesson-original', submissionId: 'submission-original' }, 'en');
+    expect(result.submission.grade).toMatchObject({ feedback: grade.feedback, decision: 'changes_requested',
+      passed: null, totalPoints: null, maxPoints: null });
+  });
+
   it('never reveals an assignment grading draft or its internal approval status', async () => {
     const db = database('assignment_submissions', { ...assignment, status: 'approved', grades: { ...grade, released: false, feedback: 'Hidden draft' } });
     const result = await createAssignmentHistoryReader(db).read(actor,

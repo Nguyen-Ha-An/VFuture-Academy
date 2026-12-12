@@ -1,20 +1,13 @@
 {
   "vi": {
     "members": {
-      "stats": {
-        "label": "Tổng quan thành viên",
-        "members": "Thành viên",
-        "learners": "Học viên",
-        "suspended": "Tạm ngưng",
-        "pendingInvitations": "Lời mời đang chờ"
-      },
       "member": "Thành viên",
       "actions": "Thao tác",
       "actionsFor": "Thao tác cho {name}",
       "viewProfile": "Xem hồ sơ",
       "copyEmail": "Sao chép email",
       "emailCopied": "Đã sao chép email.",
-      "inviteDescription": "Người được mời sẽ nhận một liên kết dùng một lần để tham gia trường.",
+      "inviteDescription": "Tạo liên kết dùng một lần rồi gửi cho người được mời. Hệ thống không tự gửi email.",
       "oneTimeLink": "Liên kết mời dùng một lần",
       "closeSheet": "Đóng",
       "invitationsEmpty": "Chưa có lời mời nào.",
@@ -43,30 +36,35 @@
         "noExamResults": "Chưa có kết quả bài thi."
       },
       "searchPlaceholder": "Tìm theo tên hoặc email",
-      "invitationsDescription": "Lời mời đang chờ, đã hết hạn và đã thu hồi",
+      "invitationsDescription": "100 lời mời gần nhất",
       "clearFilters": "Xóa bộ lọc",
       "previousResults": "Đang hiển thị kết quả đã tải trước đó. Thử lại để cập nhật danh sách.",
       "noRoles": "Chưa được gán vai trò.",
       "noPermissions": "Không có quyền hiệu lực trong phạm vi này.",
-      "chooseRole": "Chọn vai trò"
+      "chooseRole": "Chọn vai trò",
+      "directory": "Danh sách",
+      "allInvitations": "Xem tất cả lời mời",
+      "unavailable": "Không thể xem lời mời này trong phạm vi đã chọn.",
+      "revoked": "Đã thu hồi lời mời.",
+      "confirmReissue": "Cấp lại liên kết cho {email} tại {school}? Liên kết cũ sẽ hết hiệu lực.",
+      "confirmRevoke": "Thu hồi lời mời của {email} tại {school}? Liên kết sẽ hết hiệu lực.",
+      "invitationConflict": "Lời mời hoặc vai trò đã thay đổi. Hãy tải lại danh sách trước khi tiếp tục.",
+      "copied": "Đã sao chép liên kết mời.",
+      "copyManually": "Hãy chọn và sao chép liên kết ở trên.",
+      "saved": "Đã lưu thay đổi.",
+      "lastAdmin": "Phải giữ lại ít nhất một quản trị viên Central đang hoạt động.",
+      "roleSaved": "Đã lưu vai trò."
     }
   },
   "en": {
     "members": {
-      "stats": {
-        "label": "Member summary",
-        "members": "Members",
-        "learners": "Learners",
-        "suspended": "Suspended",
-        "pendingInvitations": "Pending invitations"
-      },
       "member": "Member",
       "actions": "Actions",
       "actionsFor": "Actions for {name}",
       "viewProfile": "View profile",
       "copyEmail": "Copy email",
       "emailCopied": "Email copied.",
-      "inviteDescription": "The person gets a one-time link to join the school.",
+      "inviteDescription": "Create a one-time link and share it with the recipient. No email is sent automatically.",
       "oneTimeLink": "One-time invite link",
       "closeSheet": "Close",
       "invitationsEmpty": "No invitations yet.",
@@ -95,12 +93,24 @@
         "noExamResults": "No exam results yet."
       },
       "searchPlaceholder": "Search by name or email",
-      "invitationsDescription": "Pending, expired and revoked invitations",
+      "invitationsDescription": "Latest 100 invitations",
       "clearFilters": "Clear filters",
       "previousResults": "Showing the last loaded results. Retry to refresh this list.",
       "noRoles": "No roles assigned.",
       "noPermissions": "No effective permissions in this scope.",
-      "chooseRole": "Select a role"
+      "chooseRole": "Select a role",
+      "directory": "Directory",
+      "allInvitations": "Show all invitations",
+      "unavailable": "This invitation is unavailable in this scope.",
+      "revoked": "Invitation revoked.",
+      "confirmReissue": "Replace the link for {email} at {school}? The previous link will stop working.",
+      "confirmRevoke": "Revoke the invitation for {email} at {school}? The link will stop working.",
+      "invitationConflict": "The invitation or its role has changed. Refresh the list before continuing.",
+      "copied": "Invite link copied.",
+      "copyManually": "Select and copy the link above.",
+      "saved": "Changes saved.",
+      "lastAdmin": "At least one Central Admin must remain active.",
+      "roleSaved": "Role saved."
     }
   }
 }

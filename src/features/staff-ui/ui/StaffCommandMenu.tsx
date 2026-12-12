@@ -4,7 +4,6 @@ import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { SearchIcon } from "lucide-react";
 import { useApplePlatform, useCommandShortcut } from "@/components/command-shortcut";
-import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/ui-cn";
 import type { Permission } from "@/lib/permissions";
 import type { WorkspaceEntries } from "@/lib/workspace-navigation";
@@ -62,17 +61,10 @@ export function StaffCommandMenu({ workspace, permissions, entries, className }:
         onClick={() => setMenuOpen(true)}
         onPointerEnter={preload}
         onFocus={preload}
-        className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-input bg-muted/40 px-2 text-sm font-normal leading-[1.4] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          "w-8 justify-center sm:w-56 sm:justify-start lg:w-64",
-          className,
-        )}
+        title={t("trigger") + (apple ? " (⌘K)" : " (Ctrl K)")}
+        className={cn("inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", className)}
       >
-        <SearchIcon className="size-4 shrink-0" aria-hidden="true" />
-        <span className="hidden flex-1 truncate text-left sm:inline">{t("placeholder")}</span>
-        <Kbd aria-hidden="true" className="hidden sm:inline-flex">
-          {apple ? "⌘K" : "Ctrl K"}
-        </Kbd>
+        <SearchIcon className="size-5" aria-hidden="true" />
       </button>
       {requested ? (
         <Suspense fallback={null}>

@@ -27,6 +27,22 @@ export const MESSAGES: Record<DiagnosticCode, Tpl> = {
   W_STUB_METADATA_MISMATCH: { vi: (x) => `Tiêu đề/tóm tắt của mục "${m(x, 'id')}" trong manifest khác với tài liệu; tài liệu được ưu tiên`, en: (x) => `Manifest title/summary for "${m(x, 'id')}" differ from its document; the document wins` },
   E_NESTING_TOO_DEEP: { vi: (x) => `Khối lồng quá sâu (tối đa ${m(x, 'limit')})`, en: (x) => `Blocks nested too deep (max ${m(x, 'limit')})` },
   E_LIMIT_EXCEEDED: { vi: (x) => `Vượt giới hạn ${m(x, 'limit')}: ${m(x, 'received')} > ${m(x, 'expected')}`, en: (x) => `Limit exceeded for ${m(x, 'limit')}: ${m(x, 'received')} > ${m(x, 'expected')}` },
+  E_ASSIGNMENT_LABEL: {
+    vi: () => 'Điền tên cho từng tiêu chí và mức điểm.',
+    en: () => 'Give each criterion and scoring level a name.',
+  },
+  E_ASSIGNMENT_RUBRIC: {
+    vi: () => 'Bài tập tính điểm cần có tiêu chí chấm với điểm tối đa của từng tiêu chí lớn hơn 0.',
+    en: () => 'Scored assignments need a rubric with a positive maximum for each criterion.',
+  },
+  E_ASSIGNMENT_LEVEL: {
+    vi: () => 'Điểm của các mức trong cùng tiêu chí phải khác nhau và không vượt quá điểm tối đa.',
+    en: () => 'Level scores must be distinct within each criterion and cannot exceed its maximum.',
+  },
+  E_ASSIGNMENT_PASS_POINTS: {
+    vi: () => 'Điểm đạt không được vượt quá tổng điểm tối đa của các tiêu chí.',
+    en: () => 'The passing score cannot exceed the rubric total.',
+  },
   E_AUTO_TYPE_MISSING_KEY: { vi: (x) => `Câu hỏi ${m(x, 'type')} cần "correctAnswer" (hoặc selfAssessment: true)`, en: (x) => `${m(x, 'type')} questions need "correctAnswer" (or selfAssessment: true)` },
   W_IGNORED_ANSWER_KEY: { vi: (x) => `"correctAnswer" bị bỏ qua với câu hỏi chấm tay (${m(x, 'type')})`, en: (x) => `"correctAnswer" is ignored for manually graded ${m(x, 'type')}` },
   E_QUIZ_MANUAL_QUESTION: { vi: (x) => `Quiz không chấm tay được: câu hỏi ${m(x, 'type')} cần giảng viên chấm`, en: (x) => `A quiz cannot contain a manually graded ${m(x, 'type')} question`, hint: { vi: 'Chuyển câu hỏi sang bài tập hoặc bài thi, hoặc đặt "selfAssessment": true để thành câu tự đánh giá không tính điểm.', en: 'Move the question to an assignment or exam, or set "selfAssessment": true to make it an unscored self-assessment.' } },

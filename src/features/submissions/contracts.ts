@@ -37,9 +37,10 @@ export type SubmissionQueueGrade = {
   rubricScores: Record<string, number>;
   feedback: string | { vi?: string; en?: string };
   decision: 'approved' | 'changes_requested';
-  passed: boolean;
-  totalPoints: number;
-  maxPoints: number;
+  passed: boolean | null;
+  /** A feedback-only decision carries no score or pass/fail outcome. */
+  totalPoints: number | null;
+  maxPoints: number | null;
   gradedAt: string;
   released: boolean;
 };

@@ -14,10 +14,12 @@ import { invalidateSessionFreshness, isSessionFresh, markSessionValidated } from
 /** Conceal previously authorized data when another tab changes the signed-in actor. */
 export function AdminSessionGuard({
   actorId,
+  savedScope,
   children,
   destination = "/admin",
 }: {
   actorId: string;
+  savedScope?: string;
   children: ReactNode;
   destination?: string;
 }) {
@@ -160,7 +162,7 @@ export function AdminSessionGuard({
     return () => data.subscription.unsubscribe();
   }, [actorId, destination, router]);
   return <>
-    {discardedActor !== actorId && <div ref={content} hidden={state !== "ready"} inert={state !== "ready" || undefined} style={{ display: state === "ready" ? "contents" : "none" }}>{children}</div>}
+    {discardedActor !== actorId && <div ref={content} data-staff-actor={actorId} data-saved-scope={savedScope} hidden={state !== "ready"} inert={state !== "ready" || undefined} style={{ display: state === "ready" ? "contents" : "none" }}>{children}</div>}
     {state !== "ready" && <div
       ref={status}
       role="status"

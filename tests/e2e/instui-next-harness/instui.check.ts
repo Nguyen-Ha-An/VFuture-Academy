@@ -189,12 +189,15 @@ for (const scenario of [{ route: '/studio/courses', width: 1440, locale: 'en', t
     await expect(table).toContainText('8 / 10');
     await expect(table).toContainText('Pending');
     if (scenario.route.startsWith('/studio')) {
-      const navigationToggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true });
-      await navigationToggle.focus();
+      const more = page.locator('.staff-destinations button');
+      await more.focus();
       await page.keyboard.press('Enter');
-      await expect(page.locator('.vf-staff')).toHaveAttribute('data-state', 'collapsed');
-      await page.keyboard.press('Enter');
-      await expect(page.locator('.vf-staff')).toHaveAttribute('data-state', 'expanded');
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Tab');
+      await expect(page.locator('.staff-more a').first()).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute('aria-expanded', 'false');
       await page.setViewportSize({ width: 390, height: 900 });
       const mobileToggle = page.locator('header button[data-sidebar="trigger"]');
       await mobileToggle.click();

@@ -20,11 +20,11 @@ export function StaffBreadcrumbs({ pathname, navigation, currentTitle }: { pathn
   const common = useTranslations("common");
   const items = navigation.groups.flatMap((group) => group.items.map((item) => ({ ...item, matches: item.sections })));
   const trail = breadcrumbTrail(pathname, items);
-  if (!trail) return null;
+  if (!trail?.crumbs.length) return null;
   const crumbs: Crumb[] = [{ label: trail.parent.label, href: trail.parent.href }, ...trail.crumbs];
   const last = crumbs.length - 1;
   return (
-    <Breadcrumb aria-label={common("breadcrumbs")} className="min-w-0">
+    <Breadcrumb aria-label={common("breadcrumbs")} className="staff-trail min-w-0">
       <BreadcrumbList className="flex-nowrap gap-1.5 leading-[1.4] sm:gap-2">
         {crumbs.map((crumb, index) => {
           const current = index === last;

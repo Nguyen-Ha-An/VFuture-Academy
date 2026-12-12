@@ -4,6 +4,7 @@ import { serializableWorkspaceDraft } from "@/features/studio/workspace-serializ
 import { visibleStudioDraft } from '@/features/studio/source-access';
 import { scopeKey } from "@/lib/admin-scope";
 import { canUseTypedContentPermission, typedContentPageContext } from '@/features/admin/content-review-production';
+import { courseCreationTarget } from '@/features/studio/course-creation';
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function StudioCourseWorkspacePage({
     initialReport={report}
     readOnly={!canEdit}
     canCreate={canUseTypedContentPermission(actor, context.scope, 'content.create', 'course.create')}
+    creationTarget={courseCreationTarget(context)}
     accountId={actor.userId}
     scopeKey={activeScope}
   />;

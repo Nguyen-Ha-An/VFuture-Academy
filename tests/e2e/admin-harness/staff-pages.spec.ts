@@ -16,10 +16,10 @@ const library = studioHome.vi.library;
 const PAGES: StaffPage[] = [
   {
     harness: 'admin', key: 'overview', path: '/admin', heading: vi.centralAdmin.overview,
-    actions: (page) => [page.getByRole('link', { name: vi.centralAdmin.invite, exact: true })],
+    actions: (page) => [page.getByRole('link', { name: /thao.nguyen@example.test/ })],
   },
   {
-    harness: 'admin', key: 'users', path: '/admin/users', heading: vi.adminNav.users, kpis: true,
+    harness: 'admin', key: 'users', path: '/admin/users', heading: vi.adminNav.users,
     actions: (page) => [page.getByRole('button', { name: vi.memberAdmin.inviteMember, exact: true })],
   },
   {
@@ -56,6 +56,7 @@ test.describe('admin page interactions', () => {
     await page.goto(withQuery('/admin/branches', { lang: 'en', theme: 'light' }));
     const table = page.getByRole('table', { name: 'All schools' });
     const row = table.getByRole('row').filter({ has: page.getByRole('link', { name: 'ANS · Hà Nội', exact: true }) });
+    await expect(row.getByRole('link', { name: 'Manage teachers' })).toHaveAttribute('href', '/admin/branches/ans?tab=courses');
     await expect(row).toContainText('Active learners');
     await expect(row).toContainText('Enrollments');
     await expect(row).toContainText('Completion');

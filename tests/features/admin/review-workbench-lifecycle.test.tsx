@@ -52,6 +52,13 @@ describe('review workbench publication', () => {
     rendered.rerender(view());
     expect(screen.queryByRole('button', { name: 'Complete publication' })).not.toBeInTheDocument();
   });
+  it('withholds decisions if queue metadata and the pinned revision disagree', () => {
+    const initialReview = { review: row, snapshot: { revision_key: 'other', ownership_kind: 'central', owner_branch_id: null, audience: {}, dependencies: [] }, reviewed_source: { title: 'Guide' }, published_snapshot: null };
+    render(<NextIntlClientProvider locale="en" messages={messages}><ReviewQueue scope={{ kind: 'central' }} actorId="operator" branches={[]} rows={[row]} canReview canPublish initialReview={initialReview} /></NextIntlClientProvider>);
+    expect(screen.queryByRole('button', { name: 'Complete publication' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
+  });
+
   it('uses the reauthorized snapshot status on direct links while queue rows arrive late', () => {
     const initialReview = { review: { ...row, status: 'approved' }, snapshot: { revision_key: 'v2', ownership_kind: 'central', owner_branch_id: null, audience: {}, dependencies: [] }, reviewed_source: { title: 'Guide' }, published_snapshot: null };
     render(<NextIntlClientProvider locale="en" messages={messages}><ReviewQueue scope={{ kind: 'central' }} actorId="operator" branches={[]} rows={[{ ...row, status: 'pending' }]} canReview canPublish initialReview={initialReview} /></NextIntlClientProvider>);

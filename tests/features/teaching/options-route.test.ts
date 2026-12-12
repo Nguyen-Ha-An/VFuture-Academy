@@ -20,10 +20,19 @@ describe('teaching options authorization',()=>{
   it('passes the requested locale and rejects unsupported values',async()=>{
     state.actor=actor(['teaching.schedule.manage']);
     expect((await GET(new Request('https://example.test/api/v1/teaching/options?branchId=ans&locale=en'))).status).toBe(200);
-    expect(state.options).toHaveBeenCalledWith(state.actor,'ans','en');
+    expect(state.options).toHaveBeenCalledWith(state.actor,'ans','en','schedule');
     state.options.mockClear();
     expect((await GET(new Request('https://example.test/api/v1/teaching/options?branchId=ans&locale=fr'))).status).toBe(400);
     expect(state.options).not.toHaveBeenCalled();
+  });
+  it('checks the exact requested operation even for assignment managers', async () => {
+    state.actor = actor(['teaching.assignment.manage', 'teaching.announcement.manage']);
+    const options = (operation: string) => GET(new Request(`https://example.test/api/v1/teaching/options?branchId=ans&operation=${operation}`));
+    expect((await options('schedule')).status).toBe(403);
+    expect((await options('other')).status).toBe(400);
+    expect(state.options).not.toHaveBeenCalled();
+    expect((await options('announcement')).status).toBe(200);
+    expect(state.options).toHaveBeenCalledWith(state.actor, 'ans', 'vi', 'announcement');
   });
   it('rejects permission held only in another school',async()=>{
     state.actor=actor(['teaching.schedule.manage'],'other');

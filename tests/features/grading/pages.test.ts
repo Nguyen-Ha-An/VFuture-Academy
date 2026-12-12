@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '@/messages/en.json';
 import { staffUiTestMessages } from '@/messages/staff-ui';
-import type { GradingOverview } from '@/features/grading/overview';
+import type { GradingHomeOverview } from '@/features/grading/ui/GradingHomeView';
 import type { GradingWorkbenchHeader } from '@/features/grading/detail';
 
 const mocks = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ vi.mock('next-intl/server', () => ({
   getTranslations: vi.fn(async () => (key: string) => key),
 }));
 vi.mock('@/features/workspace/context', () => ({ gradingPageContext: mocks.context }));
-vi.mock('@/features/grading/overview', () => ({ gradingOverview: mocks.overview }));
+vi.mock('@/features/grading/queue', () => ({ gradingQueue: mocks.overview }));
 vi.mock('@/features/grading/detail', () => ({ gradingWorkbenchHeader: mocks.workbench }));
 vi.mock('@/lib/supabase/server', () => ({ supabaseService: vi.fn() }));
 vi.mock('@/features/reporting/ui/LearningReports', () => ({ LearningReports: vi.fn(() => null) }));
@@ -59,25 +59,15 @@ function context(permissions: Permission[], scope: 'central' | 'branch' = 'branc
   };
 }
 
-function overviewFixture(overrides: Partial<GradingOverview> = {}): GradingOverview {
+function overviewFixture(): GradingHomeOverview {
   return {
-    generatedAt: '2026-09-25T12:00:00.000Z',
-    statusCounts: { submitted: 7, in_review: 2, approved: 40, changes_requested: 3 },
-    waiting: 9,
-    examsAwaitingManual: 4,
-    gradedLast7Days: 12,
-    gradedPrior7Days: 9,
-    oldest: [{
-      id: 'submission-old', learnerName: 'Nguyễn Minh Anh', courseTitle: 'Tư duy thiết kế', itemTitle: 'Bài tập 1',
-      status: 'submitted', submittedAt: '2026-09-21T09:00:00.000Z',
-      href: '/grading/assignments/submission-old?branchId=school-a&back=%2Fgrading%2Fqueue%3Fstatus%3Dpending',
-    }],
-    throughput: [{ day: '2026-09-25', received: 3, released: 2 }],
-    recent: [{
-      id: 'grade-1', graderName: 'Trần Thu Hà', graderAvatarUrl: null, learnerName: 'Lê Văn Bình', itemTitle: 'Bài tập 2',
-      released: true, decision: 'approved', gradedAt: '2026-09-25T10:00:00.000Z', href: '/grading/assignments/submission-2',
-    }],
-    ...overrides,
+    summary: { pending: 9, completed: 1, exams: 1, assignments: 8 },
+    items: Array.from({ length: 6 }, (_, i) => ({
+      id: 'work-' + i, learnerName: 'Learner ' + i, kind: i ? 'assignment' : 'exam', itemId: 'lesson',
+      courseTitle: 'Tư duy thiết kế', itemTitle: 'Bài tập 1', courseId: 'design', courseVersionId: 'version',
+      assessmentId: 'assessment', version: 1, branchId: 'school-a', branchName: 'School A',
+      status: i ? 'submitted' : 'pending_manual', submittedAt: '2026-09-21T09:00:00.000Z', attemptNo: 1, late: null,
+    })),
   };
 }
 
@@ -88,19 +78,19 @@ function markup(page: ReactElement) {
   return renderToStaticMarkup(createElement(NextIntlClientProvider, provider, page));
 }
 
-describe('Assessment & grading overview', () => {
+describe('Teaching home', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.overview.mockResolvedValue(overviewFixture());
   });
 
-  it('lists only the destinations the active scope reaches', async () => {
+  it('opens the queue without duplicating the navigation', async () => {
     mocks.context.mockResolvedValue(context(['submission.grade']));
 
     const html = markup(await GradingOverviewPage());
 
     expect(html).toContain('/grading/queue');
-    expect(html).toContain('/grading/assessments');
+    expect(html).not.toContain('/grading/assessments');
     expect(html).not.toContain('/grading/reports');
   });
 
@@ -125,62 +115,37 @@ describe('Assessment & grading overview', () => {
     expect(html).not.toContain('/admin');
   });
 
-  it('reads the overview in the grader\'s school and renders the grading dashboard', async () => {
-    mocks.context.mockResolvedValue(context(['submission.grade']));
-
+  it('uses the first five from the scoped queue and opens the oldest manual exam first', async () => {
+    const staff = context(['submission.grade']);
+    mocks.context.mockResolvedValue(staff);
     const html = markup(await GradingOverviewPage());
-
-    expect(mocks.overview).toHaveBeenCalledWith(expect.objectContaining({
-      scope: { global: false, branchIds: ['school-a'] }, locale: 'en',
-    }));
-    expect(html).toContain('Grade next');
-    expect(html).toContain('href="/grading/assignments/submission-old?branchId=school-a&amp;back=%2Fgrading%2Fqueue%3Fstatus%3Dpending"');
-    for (const label of ['Waiting to grade', 'Exam attempts to grade', 'Oldest waiting', 'Graded in 7 days']) expect(html).toContain(label);
-    expect(html).toContain('>9</span>');
-    expect(html).toContain('4 days');
-    expect(html).toContain('data-slot="stat-delta" data-direction="up"');
-    expect(html).toContain('vs previous 7 days');
-    for (const status of ['submitted', 'in_review', 'approved', 'changes_requested']) {
-      expect(html).toContain(`href="/grading/queue?status=${status}"`);
-    }
-    expect(html).toContain('Grading throughput, 30 days');
-    expect(html).toContain('Oldest waiting submissions');
-    expect(html).toContain('Nguyễn Minh Anh');
-    expect(html).toContain('Recently graded');
-    expect(html).toContain('Trần Thu Hà');
-    expect(html).toContain('returned a grade for');
+    expect(mocks.overview).toHaveBeenCalledWith(staff.actor, { branchId: 'school-a', status: 'pending', limit: 5 }, 'en');
+    document.body.innerHTML = html;
+    expect(getByRole(document.body, 'link', { name: 'Grade next' })).toHaveAttribute('href', '/grading/exams/work-0?branchId=school-a&back=%2Fgrading');
+    expect(html).toContain('9 submissions waiting to grade');
+    expect(html).toContain('/grading/assignments/work-4');
+    expect(html).not.toContain('/grading/assignments/work-5');
+    expect(html).not.toContain('Grading throughput');
+    expect(html).not.toContain('Recently graded');
+    expect(html).not.toContain('Shortcuts');
   });
 
-  it('disables "Grade next" with a reason when nothing is waiting', async () => {
+  it('disables Grade next with a reason when nothing is waiting', async () => {
     mocks.context.mockResolvedValue(context(['submission.grade']));
-    mocks.overview.mockResolvedValue(overviewFixture({ oldest: [], waiting: 0 }));
-
-    const html = markup(await GradingOverviewPage());
-
-    document.body.innerHTML = html;
+    mocks.overview.mockResolvedValue({ items: [], summary: { pending: 0, completed: 1, exams: 0, assignments: 0 } });
+    document.body.innerHTML = markup(await GradingOverviewPage());
     const gradeNext = getByRole(document.body, 'button', { name: 'Grade next' });
-    expect(gradeNext.tagName).toBe('BUTTON');
     expect(gradeNext).toBeDisabled();
     expect(gradeNext).not.toHaveAttribute('href');
     expect(gradeNext).toHaveAccessibleDescription('Nothing is waiting to be graded.');
-    expect(html).toContain('Nothing is waiting to be graded.');
-    expect(html).toContain('None waiting');
   });
 
-  it('says Unavailable, never 0, for failed reads and drops the delta without a previous window', async () => {
+  it('distinguishes failed reads from an empty workload', async () => {
     mocks.context.mockResolvedValue(context(['submission.grade']));
-    mocks.overview.mockResolvedValue(overviewFixture({
-      statusCounts: null, waiting: null, examsAwaitingManual: null, gradedPrior7Days: null, oldest: null, throughput: null, recent: null,
-    }));
-
+    mocks.overview.mockRejectedValueOnce(new Error('offline'));
     const html = markup(await GradingOverviewPage());
-
     expect(html).toContain('The grading queue could not be read.');
-    expect(html).toContain('Unavailable');
-    expect(html).not.toContain('data-slot="stat-delta"');
-    // Waiting, exam attempts and oldest waiting cannot be read; only the 7-day count still can.
-    expect(html.match(/data-slot="stat-card" data-state="unavailable"/g)).toHaveLength(3);
-    expect(html).not.toContain('>0</span>');
+    expect(html).not.toContain('0 submissions');
   });
 });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { CompiledCourse, CompiledItem, LearnerItem } from '@/content-engine/compile';
@@ -72,7 +73,7 @@ export function PreviewPane({ courseId, selectedRef, payload, sourceRevision, re
       void (async () => {
         try {
           const finishRequestTiming = startStudioTiming('studio.workspace.preview.request');
-          const result = await readApiData<WorkspacePreview>(await fetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/draft/preview`, {
+          const result = await readApiData<WorkspacePreview>(await staffFetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/draft/preview`, {
             method: 'POST', headers: { 'content-type': 'application/json' },
             // `selectedRef` is authoritative: an item legitimately named `manifest`
             // is indistinguishable from the course manifest in the legacy
@@ -110,7 +111,7 @@ export function PreviewPane({ courseId, selectedRef, payload, sourceRevision, re
   const render = item?.renders[locale] as LearnerItem | undefined;
 
   return <section aria-label={t('preview')} className="flex h-full min-h-0 flex-col bg-background">
-    <header className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-4">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
       <h2 className="text-sm font-medium">{t('preview')}</h2>
       {onExpandedChange ? <Button variant="outline" size="sm" onClick={() => onExpandedChange(!expanded)}>{uiLocale === 'vi' ? expanded ? 'Trở lại trình soạn thảo' : 'Xem toàn màn hình' : expanded ? 'Back to editor' : 'Full screen preview'}</Button> : null}
       {languages.length > 1 ? <div role="group" aria-label={t('language')} className="flex gap-1">{languages.map(value => <button key={value} type="button" aria-pressed={locale === value} onClick={() => setLocale(value)} className="min-h-9 rounded px-3 text-xs uppercase hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted">{value}</button>)}</div> : null}

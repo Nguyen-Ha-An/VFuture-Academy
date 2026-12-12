@@ -19,11 +19,12 @@ export const AUTHORING_IMPLEMENTATION_FILES = [
   'src/content-engine/authoring/codes.ts',
   'src/content-engine/authoring/semantic.ts',
   'src/content-engine/authoring/legacy.ts',
+  'src/content-engine/validate/semantic/assignment-rubrics.ts',
   'src/content-engine/authoring/index.ts',
   'src/content-engine/authoring/ledger.ts',
   'src/content-engine/authoring/guide.ts',
 ] as const;
-export const AUTHORING_IMPLEMENTATION_BASELINE = '994eb0a20622';
+export const AUTHORING_IMPLEMENTATION_BASELINE = 'a87c2fd528a6';
 
 type ArtifactBody = { path: string; value: Record<string, unknown> };
 const PUBLIC_DIR = 'public/schemas/v1/authoring';

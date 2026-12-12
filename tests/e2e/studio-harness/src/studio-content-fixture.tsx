@@ -40,6 +40,8 @@ const contentRows: ContentRow[] = [
   { content_type: 'course', content_id: 'minimal', title: { en: 'Minimal course', vi: 'Khóa học tối giản' }, status: 'draft', studio_href: '/studio/courses/minimal' },
   { content_type: 'resource', content_id: resource.id, title: resource.title, status: 'draft', studio_href: `/studio/resources/${resource.id}` },
   { content_type: 'opportunity', content_id: opportunity.id, title: opportunity.title, status: 'published', studio_href: `/studio/opportunities/${opportunity.id}` },
+  { content_type: 'bank_question', content_id: bank.id, title: 'Question example', status: 'draft', studio_href: `/studio/bank/${bank.id}` },
+  { content_type: 'media_asset', content_id: 'asset_0001', title: 'so-do-mang-no-ron.png', status: 'asset', studio_href: '/studio/media' },
   { content_type: 'project', content_id: project.id, title: project.title, status: 'draft', studio_href: `/studio/projects/${project.id}` },
 ].map(row => ({ ...row, audience: { scope: 'global' }, ownership_kind: 'central' as const, owner_branch_id: null, updated_at: revision, revision_key: revision, review_status: null }));
 const reviews: ReviewRow[] = contentRows.slice(0, 2).map((row, index) => ({ id: `fixture-review-${index + 1}`, content_type: row.content_type, content_id: row.content_id, status: 'pending', owner_branch_id: null, submitted_at: revision, decision_note: null, self_review: false, revision_key: revision, checksum: `fixture-checksum-${index + 1}`, dependencies: [], submitted_by: 'fixture-author' }));
@@ -120,7 +122,7 @@ function FixtureContent({ path }: { path: string }) {
   const isNew = path.endsWith('/new');
   if (path === '/studio/bank') return <BankListView questions={empty ? [] : [{ id: bank.id, type: 'single_choice', tags: ['authoring', 'orientation'], difficulty: 'easy', status: 'draft', usages: [{ versionId: 'fixture-course-v1', itemId: 'intro', courseId: 'minimal' }] }]} filters={{}} />;
   if (path.startsWith('/studio/bank/')) return <div className="mx-auto flex w-full max-w-7xl flex-col gap-6"><Link href="/studio/bank" className="text-sm text-muted-foreground">← {bankT('back')}</Link><StaffPageHeader eyebrow={bankT('eyebrow')} title={bankT('titleFallback')} actions={<StatusBadge kind="content" value="draft" />} /><BankQuestionEditor initialDetail={bank} recoveryKey="harness:studio:bank" /></div>;
-  if (path === '/studio/library') return <ContentInventory rows={empty ? [] : contentRows} scope={scope} actorId="fixture-reviewer" branches={[]} creatableTypes={['course', 'resource', 'opportunity', 'project']} requestableKeys={contentRows.map(row => `${row.content_type}:${row.content_id}`)} title={t('title')} description={t('description')} />;
+  if (path === '/studio/library') return <ContentInventory rows={empty ? [] : contentRows} scope={scope} actorId="fixture-reviewer" branches={[]} creatableTypes={['course', 'resource', 'opportunity', 'project', 'bank_question', 'media_asset']} requestableKeys={contentRows.map(row => `${row.content_type}:${row.content_id}`)} title={t('title')} description={t('description')} />;
   if (['/studio/resources', '/studio/opportunities', '/studio/projects'].includes(path)) {
     const kind = path.includes('resources') ? 'resource' : path.includes('opportunities') ? 'opportunity' : 'project';
     const source = kind === 'resource' ? resource : kind === 'opportunity' ? opportunity : project;

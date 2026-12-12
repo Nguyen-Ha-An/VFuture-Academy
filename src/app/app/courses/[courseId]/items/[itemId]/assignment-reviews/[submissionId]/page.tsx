@@ -37,7 +37,7 @@ export default async function HistoricalAssignmentPage({ params }: { params: Pro
       {submission.dueAtSnapshot && <p>{locale === 'vi' ? 'Hạn nộp khi nộp bài' : 'Due date at submission'}: <time dateTime={submission.dueAtSnapshot}>{recordedTime(submission.dueAtSnapshot, locale)} ICT</time></p>}
     </section>
     {submission.grade ? <section className="space-y-3" aria-labelledby="released-feedback"><h2 id="released-feedback" className="text-lg font-semibold">{locale === 'vi' ? 'Kết quả đã công bố' : 'Released result'}</h2>
-      <p className="font-semibold">{submission.grade.totalPoints} / {submission.grade.maxPoints}</p>
+      {(submission.grade.maxPoints ?? 0) > 0 && <p className="font-semibold">{submission.grade.totalPoints} / {submission.grade.maxPoints}</p>}
       <p className="whitespace-pre-wrap">{historyText(submission.grade.feedback, locale)}</p>
     </section> : <p>{locale === 'vi' ? 'Chưa có kết quả được công bố cho lần nộp này.' : 'No released result is available for this submission.'}</p>}
   </section>;

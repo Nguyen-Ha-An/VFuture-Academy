@@ -202,7 +202,7 @@ describe('learner command menu content', () => {
     renderShell();
     const dialog = await openPalette();
     expect([...dialog.querySelectorAll('[cmdk-group-heading]')].map(node => node.textContent)).toEqual(['Go to', 'Explore', 'Account', 'Workspaces', 'Preferences']);
-    for (const name of ['Learning', 'Courses', 'Explore', 'Resources', 'Opportunities', 'Projects', 'Profile', 'Certificates', 'XP', 'Leaderboard', 'Open Studio', 'Open assessment & grading', 'Open administration', 'Light theme', 'Dark theme', 'Language and appearance']) {
+    for (const name of ['Learning', 'Courses', 'Explore', 'Resources', 'Opportunities', 'Projects', 'Profile', 'Certificates', 'XP', 'Leaderboard', 'Open Studio', 'Open Teaching', 'Open administration', 'Light theme', 'Dark theme', 'Language and appearance']) {
       expect(option(name), name).toBeInTheDocument();
     }
     expect(option(/^Automatic theme\s*Current$/)).toBeInTheDocument();

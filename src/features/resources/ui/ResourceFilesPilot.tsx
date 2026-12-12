@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { CanvasButton as Button } from '@/features/canvas/ui';
@@ -34,7 +35,7 @@ const copy = {
 } as const;
 
 async function readState(endpoint: string, init?: RequestInit) {
-  const response = await fetch(endpoint, { ...init, cache: 'no-store' });
+  const response = await staffFetch(endpoint, { ...init, cache: 'no-store' });
   if (!response.ok) throw new Error('Files request failed');
   return ((await response.json()) as { data: ResourceFilesState }).data;
 }

@@ -56,6 +56,30 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
     await db.exec(`reset role;update public.user_accounts set status='suspended' where user_id='ffffffff-0000-4000-8000-000000000002';set role authenticated;`);
     assert.equal((await db.query('select count(*)::integer n from public.enrollments')).rows[0].n,0);
     await db.exec('reset role');
+    const admin = 'ffffffff-0000-4000-8000-000000000001';
+    const learner = 'ffffffff-0000-4000-8000-000000000002';
+    const schoolAccess = { scope: 'branches', branchIds: ['ans'] };
+    const createManifest = (id, access = schoolAccess) => ({ id, kind: 'course', access });
+    const create = (id, actor, access, school) => db.query(
+      'select public.studio_create_course($1,$2,$3,$4) result', [id, actor, createManifest(id, access), school],
+    );
+    const school = (await create('scoped-course-fixture', admin, schoolAccess, 'ans')).rows[0].result;
+    assert.equal(school.course.owner_branch_id, 'ans');
+    assert.deepEqual(school.draft.manifest.access, schoolAccess);
+    const central = (await create('central-course-fixture', admin, schoolAccess, null)).rows[0].result;
+    assert.equal(central.course.ownership_kind, 'central');
+    assert.deepEqual(central.draft.manifest.access, schoolAccess);
+    await assert.rejects(() => create('bad-audience-fixture', admin, { scope: 'global' }, 'ans'), /CMS_AUDIENCE_SCOPE_INVALID/);
+    const importCourse = (id, actor) => db.query(
+      'select public.studio_import_course($1,$2,$3,$4,$5) result', [id, actor, createManifest(id), {}, 'ans'],
+    );
+    await assert.rejects(() => create('denied-course-fixture', learner, schoolAccess, 'ans'), /Permission denied/);
+    await assert.rejects(() => importCourse('denied-import-fixture', learner), /Permission denied/);
+    assert.equal((await importCourse('import-course-fixture', admin)).rows[0].result.conflict, false);
+    assert.equal((await importCourse('import-course-fixture', admin)).rows[0].result.conflict, true);
+    const stored = (await db.query("select id, owner_branch_id from public.courses where id in ('bad-audience-fixture','denied-course-fixture','denied-import-fixture','import-course-fixture')")).rows;
+    assert.deepEqual(stored, [{ id: 'import-course-fixture', owner_branch_id: 'ans' }]);
+    assert.equal((await db.query("select count(*)::int n from public.audit_log where action='content.ownership.assign' and target_id='import-course-fixture'")).rows[0].n, 1);
     await db.close();
     console.log('Complete Admin migration chain passed in disposable PostgreSQL.');
   } finally {if(loaded.temporaryPrefix)rmSync(loaded.temporaryPrefix,{recursive:true,force:true});}

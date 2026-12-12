@@ -1,8 +1,10 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { FileText, LoaderCircle, ShieldAlert } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { studioAttemptFilters, type StudioAttemptFilter, type StudioAttemptCounts } from '@/features/exams/types';
 
 import { CanvasButton as Button, CanvasDataTable, CanvasTabs } from '@/features/canvas/ui';
 import {
@@ -53,22 +55,29 @@ export function ExamAttemptsTable({
       { key: 'attempt', label: t('table.attempt'), render: (attempt) => attempt.attemptNo },
       { key: 'status', label: t('table.status'), render: (attempt) => <StatusBadge kind="examAttempt" value={attempt.status} label={t(`status.${attempt.status}`)} /> },
       { key: 'late', label: t('table.late'), render: (attempt) => attempt.late ? t('yes') : t('no') },
-      { key: 'percent', label: t('table.percent'), render: (attempt) => attempt.percent === null ? '—' : `${attempt.percent}%` },
+      { key: 'percent', label: t('table.percent'), render: (attempt) => attempt.status !== 'graded' || attempt.percent === null ? '—' : `${attempt.percent}%` },
       { key: 'result', label: locale === 'vi' ? 'Kết quả' : 'Results', render: (attempt) => <>
         {attempt.status === 'pending_manual'
           ? <span className="text-muted-foreground">{locale === 'vi' ? 'Đang chấm' : 'Grading'}</span>
+          : attempt.status !== 'graded' ? '—'
           : attempt.resultAvailableAt
             ? <span>{locale === 'vi' ? 'Đã hoàn tất' : 'Complete'}</span>
-            : attempt.releasedAt
+            : (attempt.review?.score ?? !!attempt.releasedAt)
               ? <span>{locale === 'vi' ? 'Đã công bố (cũ)' : 'Released (legacy)'}</span>
-              : <span className="text-muted-foreground">{locale === 'vi' ? 'Chờ công bố (cũ)' : 'Awaiting legacy release'}</span>}
-        {attempt.releasedAt ? <span className="mt-1 block text-xs text-muted-foreground">{locale === 'vi' ? 'Đã công bố đáp án' : 'Answer key released'}</span> : null}
+              : attempt.review?.waitingForScoreRelease === false
+                ? <span>{locale === 'vi' ? 'Ẩn điểm theo cài đặt' : 'Score hidden by policy'}</span>
+                : <span className="text-muted-foreground">{locale === 'vi' ? 'Chờ công bố (cũ)' : 'Awaiting legacy release'}</span>}
+        {attempt.status === 'graded' && (attempt.review?.answers ?? !!attempt.releasedAt) ? <span className="mt-1 block text-xs text-muted-foreground">{locale === 'vi' ? 'Đã công bố đáp án' : 'Answer key released'}</span> : null}
       </> },
       { key: 'integrity', label: t('table.integrity'), render: (attempt) => attempt.integrityEventCount },
       { key: 'submitted', label: t('table.submittedAt'), render: (attempt) => attempt.submittedAt ? <time dateTime={attempt.submittedAt}>{date.format(new Date(attempt.submittedAt))}</time> : '—' },
-      ...(canGrade ? [{ key: 'action', label: t('table.action'), render: (attempt: ExamAttempt) => detailHref
-        ? <Button size="sm" variant="outline" href={detailHref(attempt)}>{t('manualGradeAction')}</Button>
-        : <Button size="sm" variant="outline" onClick={() => onGrade?.(attempt)}>{t('manualGradeAction')}</Button> }] : []),
+      ...(canGrade ? [{ key: 'action', label: t('table.action'), render: (attempt: ExamAttempt) => {
+        if (attempt.status !== 'pending_manual' && attempt.status !== 'graded') return '—';
+        const label = attempt.status === 'pending_manual' ? t('manualGradeAction') : locale === 'vi' ? 'Xem bài' : 'View attempt';
+        return detailHref
+          ? <Button size="sm" variant="outline" href={detailHref(attempt)}>{label}</Button>
+          : <Button size="sm" variant="outline" onClick={() => onGrade?.(attempt)}>{label}</Button>;
+      } }] : []),
     ]}
   />;
 }
@@ -227,7 +236,18 @@ export function ManualAnswer({ question }: { question: PendingManualQuestion }) 
 type AttemptsResponse = {
   attempts: ExamAttempt[];
   skipped: { unassigned: number };
+  pageSize?: number;
+  counts?: StudioAttemptCounts;
 };
+
+function keyFor(exam?: ExamOption) {
+  return exam ? `${exam.courseVersionId}:${exam.itemId}` : '';
+}
+
+function matchesStatus(attempt: ExamAttempt, filter: StudioAttemptFilter) {
+  return filter === 'all' || attempt.status === filter
+    || (filter === 'released' && attempt.status === 'graded' && !!attempt.releasedAt);
+}
 
 export function ExamsWorkspace({
   branches,
@@ -249,111 +269,137 @@ export function ExamsWorkspace({
   const t = useTranslations('studio.exams');
   const vi = useLocale() === 'vi';
   const courseChoices = courses.filter((course) => exams.some((exam) => exam.courseId === course.id));
-  const initialCourse = courseChoices[0]?.id ?? '';
-  const initialExam = exams.find((exam) => exam.courseId === initialCourse);
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
-  const [filtersReady,setFiltersReady]=useState(false);
-  const initialized=useRef(false);
-  const [courseId, setCourseId] = useState(initialCourse);
-  const [examKey, setExamKey] = useState(initialExam ? `${initialExam.courseVersionId}:${initialExam.itemId}` : '');
-  useEffect(()=>{
-    if(initialized.current)return;initialized.current=true;
-    const q=new URLSearchParams(window.location.search);
-    if(branches.some(b=>b.id===q.get('branchId')))setBranchId(q.get('branchId')!);
-    const selected=exams.find(e=>e.courseVersionId===q.get('courseVersionId')&&e.itemId===q.get('itemId'));
-    if(selected){setCourseId(selected.courseId);setExamKey(`${selected.courseVersionId}:${selected.itemId}`);}
-    else if(courses.some(c=>c.id===q.get('courseId'))){const first=exams.find(e=>e.courseId===q.get('courseId'));setCourseId(q.get('courseId')!);setExamKey(first?`${first.courseVersionId}:${first.itemId}`:'');}
-    setFiltersReady(true);
-  },[branches,courses,exams]);
-  useEffect(()=>{
-    if(!filtersReady)return;
-    const q=new URLSearchParams(window.location.search);const selected=exams.find(e=>`${e.courseVersionId}:${e.itemId}`===examKey);
-    for(const [key,value] of Object.entries({branchId,courseId,courseVersionId:selected?.courseVersionId??'',itemId:selected?.itemId??''})){if(value)q.set(key,value);else q.delete(key);}
-    window.history.replaceState(window.history.state,'',`${window.location.pathname}?${q}`);
-  },[filtersReady,branchId,courseId,examKey,exams]);
+  const [selection, setSelection] = useState<{
+    branchId: string; courseId: string; examKey: string; status: StudioAttemptFilter; page: number;
+  } | null>(null);
+  const [response, setResponse] = useState<{ key: string; data: AttemptsResponse } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [notice, setNotice] = useState<{ key: string; message: string } | null>(null);
+  const { branchId, courseId, examKey, status: workFilter, page } = selection
+    ?? { branchId: '', courseId: '', examKey: '', status: 'all', page: 1 };
 
-  const [attempts, setAttempts] = useState<ExamAttempt[]>([]);
-  const [workFilter, setWorkFilter] = useState<'all' | 'pending_manual' | 'graded'>('all');
-  const [skippedUnassigned, setSkippedUnassigned] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    function sync() {
+      const query = new URLSearchParams(window.location.search);
+      const branch = query.has('branchId') ? branches.find((b) => b.id === query.get('branchId')) : branches[0];
+      const selected = exams.find((exam) => query.has('courseVersionId')
+        ? exam.courseVersionId === query.get('courseVersionId') && exam.itemId === query.get('itemId')
+        : keyFor(exam) === query.get('exam'));
+      const requestedCourse = query.get('courseId');
+      const course = requestedCourse
+        ? courses.find((c) => c.id === requestedCourse)?.id ?? ''
+        : selected?.courseId ?? courses.find((c) => exams.some((exam) => exam.courseId === c.id))?.id ?? '';
+      const exact = query.has('courseVersionId') || query.has('itemId') || query.has('exam');
+      const unique = ['branchId', 'courseId', 'courseVersionId', 'itemId', 'exam'].every((key) => query.getAll(key).length <= 1);
+      const exam = unique && branch
+        ? (exact ? selected : exams.find((e) => e.courseId === course))
+        : undefined;
+      const requestedPage = Number(query.get('examPage'));
+      setSelection({
+        branchId: branch?.id ?? '', courseId: course, examKey: keyFor(exam),
+        status: studioAttemptFilters.find((status) => status === query.get('examStatus')) ?? 'all',
+        page: Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1,
+      });
+    }
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [branches, courses, exams]);
+
   const examChoices = exams.filter((exam) => exam.courseId === courseId);
-  const selectedExam = exams.find((exam) => `${exam.courseVersionId}:${exam.itemId}` === examKey);
+  const selectedExam = examChoices.find((exam) => keyFor(exam) === examKey);
   const selectedBranchName = branches.find((branch) => branch.id === branchId)?.name;
-  const canGradeSelectedBranch = branchId.length > 0
-    && (gradingBranchIds === null || gradingBranchIds.includes(branchId));
-  const canReleaseSelectedBranch = branchId.length > 0
-    && (releaseBranchIds === undefined ? canRelease : releaseBranchIds === null || releaseBranchIds.includes(branchId));
+  const canGradeSelectedBranch = !!selectedBranchName && (gradingBranchIds === null || gradingBranchIds.includes(branchId));
+  const canReleaseSelectedBranch = !!selectedBranchName && canRelease
+    && (releaseBranchIds == null || releaseBranchIds.includes(branchId));
   const canAccessSelectedBranch = canGradeSelectedBranch || canReleaseSelectedBranch;
-  const hasReleasableAttempts = attempts.some((attempt) =>
-    attempt.status === 'graded' && attempt.releasedAt === null);
-  const visibleAttempts = workFilter === 'all' ? attempts : attempts.filter((attempt) => attempt.status === workFilter);
+  const scopeKey = JSON.stringify([branchId, examKey, canGradeSelectedBranch, canReleaseSelectedBranch]);
+  const key = JSON.stringify([scopeKey, workFilter, page, revision]);
+  const data = response?.key === key ? response.data : null;
+  const error = failure?.key === key ? failure.message : null;
+  const loading = !!selectedExam && canAccessSelectedBranch && !data && !error;
+  const attempts = data?.attempts ?? [];
+  const visibleAttempts = attempts.filter((attempt) => matchesStatus(attempt, workFilter));
+  const count = (filter: StudioAttemptFilter) => data?.counts?.[filter] ?? attempts.filter((a) => matchesStatus(a, filter)).length;
+  const pageCount = Math.max(1, Math.ceil(count(workFilter) / (data?.pageSize ?? 50)));
+  const skippedUnassigned = data?.skipped.unassigned ?? 0;
+  const hasReleasableAttempts = (data?.counts?.releasable ?? attempts.filter((attempt) =>
+    attempt.status === 'graded' && attempt.releasedAt === null).length) > 0;
   const workFilters = [
-    { value: 'all', label: vi ? 'Tất cả lượt thi' : 'All attempts', count: attempts.length },
-    { value: 'pending_manual', label: vi ? 'Chờ chấm' : 'Waiting to grade', count: attempts.filter((attempt) => attempt.status === 'pending_manual').length },
-    { value: 'graded', label: vi ? 'Đã chấm' : 'Graded', count: attempts.filter((attempt) => attempt.status === 'graded').length },
+    { value: 'all', label: vi ? 'Tất cả lượt thi' : 'All attempts' },
+    { value: 'pending_manual', label: vi ? 'Chờ chấm' : 'Waiting to grade' },
+    { value: 'graded', label: vi ? 'Đã chấm' : 'Graded' },
+    { value: 'in_progress', label: vi ? 'Đang thi' : 'In progress' },
+    { value: 'released', label: vi ? 'Đã công bố' : 'Released' },
   ] as const;
   const loadErrorFallback = t('loadError');
   const selectedExamLabel = selectedExam
     ? t('examOption', { title: selectedExam.itemTitle, version: selectedExam.version })
     : null;
   const releaseExplanation = vi
-    ? 'Hoàn tất chấm sẽ chia sẻ điểm và phản hồi. Công bố kết quả còn chia sẻ đáp án và những kết quả chưa công bố.'
-    : 'Completing grading shares scores and feedback. Release results also shares answer keys and previously unreleased results.';
+    ? 'Hoàn tất chấm sẽ chia sẻ điểm và phản hồi. Công bố áp dụng cho mọi trang theo cài đặt xem lại của bài thi.'
+    : 'Completing grading shares scores and feedback. Release applies across all pages according to the exam review settings.';
   const noAccessMessage = branches.length
     ? (vi ? 'Bạn không có quyền xem lượt thi trong chi nhánh này.' : 'You cannot view exam attempts in this branch.')
     : (vi ? 'Chưa có chi nhánh khả dụng.' : 'No branches are available.');
 
   useEffect(() => {
-    if (!filtersReady || !selectedExam || !branchId || !canAccessSelectedBranch) return;
+    if (!selection || !selectedExam || !canAccessSelectedBranch) return;
+    const query = new URLSearchParams(window.location.search);
+    query.delete('exam');
+    query.set('branchId', branchId);
+    query.set('courseId', courseId);
+    query.set('courseVersionId', selectedExam.courseVersionId);
+    query.set('itemId', selectedExam.itemId);
+    if (workFilter === 'all') query.delete('examStatus');
+    else query.set('examStatus', workFilter);
+    if (page === 1) query.delete('examPage');
+    else query.set('examPage', String(page));
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`);
+  }, [selection, selectedExam, canAccessSelectedBranch, branchId, courseId, workFilter, page]);
+
+  useEffect(() => {
+    if (!selectedExam || !canAccessSelectedBranch) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ branchId, courseVersionId: selectedExam.courseVersionId });
-    setLoading(true);
-    setError(null);
-    void fetch(`/api/v1/studio/exams/${encodeURIComponent(selectedExam.itemId)}/attempts?${params}`, { signal: controller.signal })
+    const params = new URLSearchParams({
+      branchId, courseVersionId: selectedExam.courseVersionId, status: workFilter, page: String(page),
+    });
+    void staffFetch(`/api/v1/studio/exams/${encodeURIComponent(selectedExam.itemId)}/attempts?${params}`, { signal: controller.signal })
       .then((response) => readApiData<AttemptsResponse>(response))
-      .then((result) => { setAttempts(result.attempts); setSkippedUnassigned(result.skipped.unassigned); })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(workspaceErrorMessage(cause, loadErrorFallback));
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil((result.counts?.[workFilter] ?? 0) / (result.pageSize ?? 50)));
+        if (page > lastPage) {
+          setSelection((current) => current && { ...current, page: lastPage });
+          return;
+        }
+        setFailure(null);
+        setResponse({ key, data: result });
       })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setFailure({ key, message: workspaceErrorMessage(cause, loadErrorFallback) });
+      });
     return () => controller.abort();
-  }, [branchId, canAccessSelectedBranch, selectedExam, loadErrorFallback, filtersReady]);
+  }, [branchId, canAccessSelectedBranch, selectedExam, loadErrorFallback, key, page, workFilter]);
 
-  function clearSelectedAttempts() {
-    setAttempts([]);
-    setWorkFilter('all');
-    setSkippedUnassigned(0);
-    setLoading(false);
-    setError(null);
-    setAnnouncement('');
-  }
-
-  function chooseBranch(nextBranchId: string) {
-    clearSelectedAttempts();
-    setBranchId(nextBranchId);
-  }
-
-  function chooseCourse(nextCourseId: string) {
-    clearSelectedAttempts();
-    setCourseId(nextCourseId);
-    const nextExam = exams.find((exam) => exam.courseId === nextCourseId);
-    setExamKey(nextExam ? `${nextExam.courseVersionId}:${nextExam.itemId}` : '');
+  function changeSelection(patch: Partial<NonNullable<typeof selection>>) {
+    setFailure(null);
+    setNotice(null);
+    setRevision((value) => value + 1);
+    setResponse(null);
+    setSelection((current) => current && { ...current, page: 1, status: 'all', ...patch });
   }
 
   async function releaseExam(): Promise<ExamReleaseResult> {
-    if (!selectedExam) throw new Error('No exam selected');
-    const result = await readApiData<ExamReleaseResult>(await fetch(`/api/v1/studio/exams/${encodeURIComponent(selectedExam.itemId)}/release`, {
+    if (!selectedExam || !canReleaseSelectedBranch || !hasReleasableAttempts) throw new Error('Release unavailable');
+    const result = await readApiData<ExamReleaseResult>(await staffFetch(`/api/v1/studio/exams/${encodeURIComponent(selectedExam.itemId)}/release`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ branchId, courseVersionId: selectedExam.courseVersionId }),
     }));
-    const released = new Map(result.released.map((entry) => [entry.attemptId, entry.releasedAt]));
-    setAttempts((current) => current.map((attempt) => released.has(attempt.attemptId)
-      ? { ...attempt, releasedAt: released.get(attempt.attemptId)! }
-      : attempt));
-    setAnnouncement(t('releaseSummary', { released: result.released.length }));
+    setNotice({ key: scopeKey, message: t('releaseSummary', { released: result.released.length }) });
+    setRevision((value) => value + 1);
     return result;
   }
 
@@ -374,12 +420,13 @@ export function ExamsWorkspace({
           </div>
         </header>
       ) : null}
-      <div aria-live="polite" className="sr-only">{announcement}</div>
+      <div aria-live="polite" className="sr-only">{notice?.key === scopeKey ? notice.message : ''}</div>
       <DataCard
         title={selectedExamLabel ?? t('title')}
         description={selectedExamLabel ? [selectedBranchName, canReleaseSelectedBranch ? releaseExplanation : null].filter(Boolean).join(' · ') : undefined}
         actions={selectedExamLabel && canReleaseSelectedBranch ? (
           <ReleaseExamDialog
+            key={scopeKey}
             canRelease={canReleaseSelectedBranch}
             hasReleasableAttempts={hasReleasableAttempts}
             onRelease={releaseExam}
@@ -388,25 +435,30 @@ export function ExamsWorkspace({
         ) : undefined}
         aria-busy={loading}
         toolbar={<section aria-label={t('filters.label')} className="grid min-w-0 gap-3 md:grid-cols-3">
-          <CanvasSelect label={t('filters.branch')} value={branchId} onChange={chooseBranch} options={branches.map(branch => ({ value: branch.id, label: branch.name }))} />
-          <CanvasSelect label={t('filters.course')} value={courseId} onChange={chooseCourse} options={courseChoices.map(course => ({ value: course.id, label: course.title }))} />
-          <CanvasSelect label={t('filters.exam')} value={examKey} onChange={value => { clearSelectedAttempts(); setExamKey(value); }} options={examChoices.map(exam => ({ value: `${exam.courseVersionId}:${exam.itemId}`, label: t('examOption', { title: exam.itemTitle, version: exam.version }) }))} />
+          <CanvasSelect label={t('filters.branch')} value={branchId} onChange={(value) => changeSelection({ branchId: value, examKey: keyFor(selectedExam ?? examChoices[0]) })} options={branches.map(branch => ({ value: branch.id, label: branch.name }))} />
+          <CanvasSelect label={t('filters.course')} value={courseId} onChange={(value) => changeSelection({ courseId: value, examKey: keyFor(exams.find((e) => e.courseId === value)) })} options={courseChoices.map(course => ({ value: course.id, label: course.title }))} />
+          <CanvasSelect label={t('filters.exam')} value={examKey} onChange={(value) => changeSelection({ examKey: value })} options={examChoices.map(exam => ({ value: `${exam.courseVersionId}:${exam.itemId}`, label: t('examOption', { title: exam.itemTitle, version: exam.version }) }))} />
         </section>}
       >
-        {!canAccessSelectedBranch || !branches.length ? <EmptyState className="m-4" icon={<ShieldAlert />} title={noAccessMessage} /> : null}
+        {selection && (!canAccessSelectedBranch || !branches.length) ? <EmptyState className="m-4" icon={<ShieldAlert />} title={noAccessMessage} /> : null}
         {loading && canAccessSelectedBranch ? <p className="flex items-center gap-2 px-6 py-4 text-sm leading-normal text-muted-foreground"><LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />{t('loading')}</p> : null}
         {error && canAccessSelectedBranch ? <p role="alert" className="m-6 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm leading-normal text-destructive-soft-foreground">{error}</p> : null}
-        {skippedUnassigned && canAccessSelectedBranch ? <p className="m-6 flex items-center gap-2 rounded-md border border-warning-border bg-warning p-3 text-sm leading-normal text-warning-foreground"><ShieldAlert aria-hidden="true" className="size-4 shrink-0" />{t('unassignedSkipped', { count: skippedUnassigned })}</p> : null}
-        {!loading && canAccessSelectedBranch && !selectedExam ? <EmptyState className="m-4" icon={<FileText />} title={vi ? 'Chưa có bài thi trong phạm vi này.' : 'No exams are available in this scope.'} /> : null}
-        {!loading && canAccessSelectedBranch && selectedExam && !attempts.length && !error ? <EmptyState className="m-4" icon={<FileText />} title={t('empty')} /> : null}
-        {attempts.length && canAccessSelectedBranch ? <CanvasTabs
+        {skippedUnassigned > 0 && canAccessSelectedBranch ? <p className="m-6 flex items-center gap-2 rounded-md border border-warning-border bg-warning p-3 text-sm leading-normal text-warning-foreground"><ShieldAlert aria-hidden="true" className="size-4 shrink-0" />{t('unassignedSkipped', { count: skippedUnassigned })}</p> : null}
+        {!loading && canAccessSelectedBranch && !selectedExam ? <EmptyState className="m-4" icon={<FileText />} title={examChoices.length ? (vi ? 'Chọn bài thi và phiên bản để tiếp tục.' : 'Choose an exam and version to continue.') : (vi ? 'Chưa có bài thi trong phạm vi này.' : 'No exams are available in this scope.')} /> : null}
+        {!loading && canAccessSelectedBranch && selectedExam && !count('all') && !error ? <EmptyState className="m-4" icon={<FileText />} title={t('empty')} /> : null}
+        {count('all') > 0 && canAccessSelectedBranch ? <CanvasTabs
           screenReaderLabel={vi ? 'Công việc chấm bài thi' : 'Exam grading work'}
-          onRequestTabChange={(_event, data) => setWorkFilter(workFilters[data.index].value)}
-        >{workFilters.map((filter) => <CanvasTabs.Panel key={filter.value} renderTitle={`${filter.label} (${filter.count})`} isSelected={workFilter === filter.value} padding="none">
+          onRequestTabChange={(_event, data) => changeSelection({ status: workFilters[data.index].value })}
+        >{workFilters.map((filter) => <CanvasTabs.Panel key={filter.value} renderTitle={`${filter.label} (${count(filter.value)})`} isSelected={workFilter === filter.value} padding="none">
           {visibleAttempts.length
             ? <ExamAttemptsTable attempts={visibleAttempts} canGrade={canGradeSelectedBranch} detailHref={(attempt) => routes.grading.exam(attempt.attemptId, { branchId, courseId, exam: examKey, back: currentListHref() })} />
             : <EmptyState className="m-4" icon={<FileText />} title={vi ? 'Không có lượt thi trong trạng thái này.' : 'No attempts in this state.'} />}
         </CanvasTabs.Panel>)}</CanvasTabs> : null}
+        {data && pageCount > 1 ? <nav aria-label={vi ? 'Trang lượt thi' : 'Exam attempt pages'} className="flex flex-wrap items-center justify-end gap-3 border-t border-border p-4">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => changeSelection({ status: workFilter, page: page - 1 })}>{vi ? 'Trang trước' : 'Previous page'}</Button>
+          <span className="text-sm tabular-nums">{vi ? `Trang ${page} / ${pageCount}` : `Page ${page} of ${pageCount}`}</span>
+          <Button size="sm" variant="outline" disabled={page >= pageCount} onClick={() => changeSelection({ status: workFilter, page: page + 1 })}>{vi ? 'Trang sau' : 'Next page'}</Button>
+        </nav> : null}
       </DataCard>
     </div>
   );

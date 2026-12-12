@@ -59,12 +59,27 @@ function Field(props: FieldProps) {
     const object = row ?? {};
     const priority = ['title', 'name', 'description', 'prompt', 'text', 'content'];
     const present = Object.keys(fields).filter(key => Object.hasOwn(object, key) || node.required?.includes(key)).sort((a, b) => (priority.includes(a) ? priority.indexOf(a) : 99) - (priority.includes(b) ? priority.indexOf(b) : 99));
-    const absent = Object.keys(fields).filter(key => !present.includes(key));
+    const assignment = (object.kind === 'assignment' || object.type === 'assignment') && !!fields.rubric;
+    // Show scoring beside the assignment, including when it is nested in a lesson.
+    const scoring = assignment ? ['rubric', 'passPoints'] : [];
+    const absent = Object.keys(fields).filter(key => !present.includes(key) && !scoring.includes(key));
     const technical = path === '' ? present.filter(key => ['$schema', 'schemaVersion', 'kind', 'id', 'type'].includes(key)) : [];
     const renderProperty = (key: string) => <div key={key} className="space-y-1"><Field {...props} schema={fields[key]!} value={object[key]} label={fieldLabel(key, locale)} path={`${path}/${key}`} onChange={next => onChange({ ...object, [key]: next })} />{!node.required?.includes(key) && key !== 'id' ? <button type="button" disabled={disabled} className="text-xs text-muted-foreground underline underline-offset-4 disabled:opacity-50" onClick={() => { const next = { ...object }; delete next[key]; onChange(next); }}>{text.remove} {fieldLabel(key, locale)}</button> : null}</div>;
     return <CanvasFormFieldGroup description={path === '' ? <span className="sr-only">{label}</span> : label} layout="stacked" rowSpacing="medium" data-authoring-field={path}>
       {variants.length > 1 && !node.properties?.type?.const ? <CanvasSelect label={text.variant} value={String(variants.indexOf(node))} disabled={disabled} options={variants.map((option, index) => ({ value: String(index), label: variantLabel(option, locale) }))} onChange={value => onChange(createAuthoringValue(variants[Number(value)]!, root, freshId))} /> : null}
-      {present.filter(key => !technical.includes(key)).map(renderProperty)}
+      {present.filter(key => !technical.includes(key) && !scoring.includes(key)).map(renderProperty)}
+      {assignment ? <fieldset className="min-w-0 space-y-3 rounded-md border border-border p-3">
+        <legend className="px-1 text-sm font-semibold">{locale === 'vi' ? 'Chấm bài' : 'Grading'}</legend>
+        <p className="text-sm text-muted-foreground">{object.rubric || object.passPoints !== undefined
+          ? locale === 'vi' ? 'Mỗi tiêu chí cần có điểm tối đa lớn hơn 0. Điểm đạt không được vượt quá tổng điểm.' : 'Give each criterion a positive maximum. The passing score cannot exceed the total.'
+          : locale === 'vi' ? 'Chỉ nhận xét. Thêm tiêu chí nếu muốn chấm điểm.' : 'Feedback only. Add a rubric to score this assignment.'}</p>
+        {object.rubric ? renderProperty('rubric') : <Button variant="outline" disabled={disabled} onClick={() => onChange({
+          ...object, rubric: { criteria: [{ id: freshId(), name: '', maxPoints: 1 }] },
+        })}>{text.add} {fieldLabel('rubric', locale)}</Button>}
+        {object.passPoints !== undefined ? renderProperty('passPoints') : object.rubric ? (
+          <Button variant="outline" disabled={disabled} onClick={() => onChange({ ...object, passPoints: 0 })}>{text.add} {fieldLabel('passPoints', locale)}</Button>
+        ) : null}
+      </fieldset> : null}
       {technical.length ? <details className="border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">{locale === 'vi' ? 'Định danh và lược đồ' : 'Identifiers and schema'}</summary><div className="mt-4 space-y-4">{technical.map(renderProperty)}</div></details> : null}
       {Object.keys(object).filter(key => !Object.hasOwn(fields, key)).map(key => <div key={key} className="space-y-1"><Field {...props} schema={typeof node.additionalProperties === 'object' ? node.additionalProperties : inferSchema(object[key])} value={object[key]} label={key} path={`${path}/${key}`} onChange={next => onChange({ ...object, [key]: next })} />{typeof node.additionalProperties === 'object' ? <button type="button" className="text-xs text-muted-foreground underline underline-offset-4 disabled:opacity-50" disabled={disabled} onClick={() => { const next = { ...object }; delete next[key]; onChange(next); }}>{text.remove} {key}</button> : null}</div>)}
       {absent.length ? <details><summary className="cursor-pointer text-sm text-muted-foreground">{text.optional}</summary><div className="mt-2 flex flex-wrap gap-2">{absent.map(key => <Button key={key} variant="outline" size="sm" disabled={disabled} onClick={() => onChange({ ...object, [key]: createAuthoringValue(fields[key]!, root, freshId) })}>{text.add} {fieldLabel(key, locale)}</Button>)}</div></details> : null}

@@ -188,7 +188,7 @@ export function JsonEditor({
           <h2 className="truncate font-mono text-xs font-medium [.vf-staff_&]:font-sans [.vf-staff_&]:leading-[1.4] [.vf-staff_&]:text-muted-foreground">{docId}</h2>
 
         </div>
-        {!readOnly ? <div className="flex gap-1">
+        {!readOnly ? <div className="flex flex-wrap gap-1">
           <Button onClick={format} className="min-h-9 bg-secondary px-3 text-secondary-foreground shadow-none hover:bg-accent"><WandSparkles aria-hidden="true" className="mr-1.5 size-3.5" />{t("format")}</Button>
           <Button onClick={() => void pasteReplace()} className="min-h-9 bg-secondary px-3 text-secondary-foreground shadow-none hover:bg-accent"><ClipboardPaste aria-hidden="true" className="mr-1.5 size-3.5" />{t("pasteReplace")}</Button>
         </div> : null}

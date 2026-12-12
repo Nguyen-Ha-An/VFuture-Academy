@@ -1,11 +1,6 @@
-import type { Locator } from '@playwright/test';
 import type { ExamAttempt } from '@/features/instructor-grading/types';
-import type { GradeSubmissionResult, SubmissionQueuePage, SubmissionQueueSubmission } from '@/features/submissions/contracts';
+import type { GradeSubmissionResult, SubmissionQueueSubmission } from '@/features/submissions/contracts';
 import { expect, test } from './support/fixtures';
-
-async function requireOptions(options: Locator, reason: string) {
-  await expect.poll(() => options.count(), { message: reason, timeout: 20_000 }).toBeGreaterThan(0);
-}
 
 // Grading is a full page reached from the queue, not a drawer. These journeys drive the real
 // authenticated routes with stubbed API responses; the local browser-fixture equivalents live in
@@ -21,7 +16,9 @@ test.describe('@main-unique Instructor grading workspaces', () => {
       submittedAt: '2026-09-03T04:00:00.000Z', branchId: 'vinsmc', learnerName: 'E2E Learner',
       payload: { text: 'A learner response', links: [{ url: 'https://example.com/work' }] }, files: [],
     };
-    const queue: SubmissionQueuePage = { items: [submission], nextCursor: null };
+    const row = { ...submission, kind: 'assignment', courseId: 'e2e-course', courseTitle: 'E2E Course',
+      branchName: 'Vinsmc', assessmentId: submission.assignmentId, itemTitle: 'E2E assignment', version: 1 };
+    const queue = { items: [row], options: [row], total: 1, previousCursor: null, nextCursor: null };
     const detail = {
       kind: 'assignment',
       submission,
@@ -40,7 +37,7 @@ test.describe('@main-unique Instructor grading workspaces', () => {
         passed: true, totalPoints: 4, maxPoints: 4, gradedAt: '2026-09-03T05:00:00.000Z',
       },
     } };
-    await page.route('**/api/v1/studio/submissions?*', (route) => route.fulfill({
+    await page.route('**/api/v1/grading/queue?*', (route) => route.fulfill({
       contentType: 'application/json', body: JSON.stringify({ data: queue }),
     }));
     await page.route('**/api/v1/studio/grading/assignments/e2e-submission*', (route) => route.fulfill({
@@ -51,12 +48,10 @@ test.describe('@main-unique Instructor grading workspaces', () => {
     }));
 
     await page.goto('/grading/queue', { waitUntil: 'domcontentloaded', timeout: 20_000 });
-    await expect(page.getByRole('heading', { name: 'Submission queue', exact: true })).toBeVisible();
-    const branch = page.getByLabel(/Branch|Chi nhánh/);
-    await requireOptions(branch.locator('option'), 'The seeded E2E instructor has no grading branch.');
+    await expect(page.getByRole('heading', { name: /Grading queue|Hàng chờ chấm bài/, exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /School|Trường/ })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: /Learner|Học viên/ })).toBeVisible();
 
-    // Scoped to the table: queue rows also carry a "Preview …" button, and the xl preview adds "Open grading workbench".
     await page.getByRole('table').getByRole('link', { name: /Grade|Chấm bài/ }).click();
     await expect(page).toHaveURL(/\/grading\/assignments\/e2e-submission/);
     // A full page, with a back link — not a dialog.
@@ -69,8 +64,8 @@ test.describe('@main-unique Instructor grading workspaces', () => {
     await page.getByRole('button', { name: /Complete grading|Hoàn tất chấm/ }).click();
 
     await expect(page.getByRole('heading', { name: /Completed result|Kết quả đã hoàn tất/ })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /Feedback|Phản hồi/ })).toBeDisabled();
-    await expect(page.getByRole('button', { name: /Complete grading|Hoàn tất chấm/ })).toBeDisabled();
+    await expect(page.getByRole('textbox', { name: /Feedback|Phản hồi/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Complete grading|Hoàn tất chấm/ })).toHaveCount(0);
   });
 
   test('grades an exam question, completes the attempt, and keeps release a separate operation', async ({ rolePage: page }) => {
@@ -82,6 +77,7 @@ test.describe('@main-unique Instructor grading workspaces', () => {
       pendingManualQuestions: [{ questionId: 'section/essay', type: 'essay', content: { blocks: [] }, answer: 'My answer', maxPoints: 5, points: null, feedback: null }],
     };
     let completed = false;
+    let saved = false;
     const question = {
       questionId: 'section/essay', sectionId: 'section', order: 0, type: 'essay',
       prompt: { id: 'section/essay', type: 'essay', content: { blocks: [{ type: 'paragraph', content: [{ text: 'Explain the evidence choice.' }] }] } },
@@ -103,24 +99,24 @@ test.describe('@main-unique Instructor grading workspaces', () => {
         kind: 'exam', learnerName: 'E2E Learner',
         attempt: completed ? completedAttempt : attempt,
         source: { locale: 'en', defaultLocale: 'en', sections: [], learner: {}, gradingSnapshot: { questions: {} } },
-        questions: [completed ? { ...question, manualPoints: 4, manualFeedback: 'Good reasoning' } : question],
-        manualGrading: completed
+        questions: [saved ? { ...question, manualPoints: 4, manualFeedback: 'Good reasoning', result: { status: 'partial', points: 4, maxPoints: 5 } } : question],
+        manualGrading: saved
           ? { total: 1, scored: 1, outstanding: [], complete: true }
           : { total: 1, scored: 0, outstanding: ['section/essay'], complete: false },
       } }),
     }));
-    await page.route('**/api/v1/studio/exams/attempts/e2e-attempt/manual-grade', (route) => route.fulfill({
-      contentType: 'application/json', body: JSON.stringify({ data: attempt }),
-    }));
+    await page.route('**/api/v1/studio/exams/attempts/e2e-attempt/manual-grade', (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({ questionId: 'section/essay', points: 4, feedback: 'Good reasoning' });
+      saved = true;
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: attempt }) });
+    });
     await page.route('**/api/v1/studio/exams/attempts/e2e-attempt/complete-grading', (route) => {
       completed = true;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { attempt: completedAttempt, transitioned: true } }) });
     });
 
     await page.goto('/grading/assessments', { waitUntil: 'domcontentloaded', timeout: 20_000 });
-    await expect(page.getByRole('heading', { name: 'Exam attempts', exact: true })).toBeVisible();
-    const exam = page.getByRole('combobox', { name: /^Exam/ });
-    await requireOptions(exam.locator('option'), 'No published exam is available to the seeded E2E instructor.');
+    await expect(page.getByRole('table', { name: 'Exam attempts' })).toBeVisible();
     await expect(page.getByRole('cell', { name: '3', exact: true })).toBeVisible();
     // Release publishes answer keys and legacy results; it is not the completion action and is
     // disabled while the attempt is still being graded.
@@ -129,6 +125,7 @@ test.describe('@main-unique Instructor grading workspaces', () => {
     await page.getByRole('link', { name: /Manual grade|Chấm tay/ }).click();
     await expect(page).toHaveURL(/\/grading\/exams\/e2e-attempt/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('summary').filter({ hasText: /Pinned instructions|Đề bài đã ghim/ }).click();
     await expect(page.getByText('Explain the evidence choice.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Complete grading|Hoàn tất chấm/ })).toBeDisabled();
 
@@ -160,8 +157,7 @@ test.describe('@main-unique Instructor grading workspaces', () => {
     }));
 
     await page.goto('/grading/assessments', { waitUntil: 'domcontentloaded', timeout: 20_000 });
-    const exam = page.getByRole('combobox', { name: /^Exam/ });
-    await requireOptions(exam.locator('option'), 'No published exam is available to the seeded E2E instructor.');
+    await expect(page.getByRole('table', { name: 'Exam attempts' })).toBeVisible();
     // Graded with no availability timestamp and never released: a historical result still hidden
     // from the learner, awaiting the legacy release operation.
     await expect(page.getByRole('cell', { name: /Awaiting legacy release|Chờ công bố \(cũ\)/ })).toBeVisible();

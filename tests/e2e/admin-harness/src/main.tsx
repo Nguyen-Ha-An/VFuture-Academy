@@ -64,8 +64,6 @@ const members:MemberSummary[]=FIXTURE_PEOPLE.map(([id,displayName,email],index)=
 if(scenario==='long'){members[0].displayName='Nguyễn Hoàng Minh Anh — Chương trình nghiên cứu trí tuệ nhân tạo / Artificial intelligence research programme';members[0].email='very.long.bilingual.member.identity@example.test';}
 if(scenario==='multi-school'){members[0].memberships.push({branchId:'dewey',branchName:'Dewey · Cầu Giấy',status:'active',isPrimary:false});members[1].branchId='dewey';members[1].memberships=[{branchId:'dewey',branchName:'Dewey · Cầu Giấy',status:'active',isPrimary:true}];}
 roles.push({id:'school-mentor',name:locale==='vi'?'Cố vấn dự án':'Project mentor',description:locale==='vi'?'Xem thành viên và hỗ trợ học tập tại trường.':'Read school members and support learning.',scopeKind:'branch',permissions:['member.read','learning.read'],builtIn:false,grantableBySchool:true,version:3,assignmentCount:2});
-/** Directory KPI row, as member-stats.ts returns it (no deltas). */
-function memberStats(scope:AdminScope){const model=window.__adminFixture.readModel(scope),rows=model.members;return{members:rows.length,learners:rows.filter(member=>!member.assignments.length).length,suspended:rows.filter(member=>member.accountStatus==='suspended').length,pendingInvitations:model.invitations.filter(invitation=>invitation.status==='pending').length};}
 const mcpBlocks = new Map<string, { reason: string | null; blockedAt: string }>();
 const reviewReturnParams = new URL(params.get('returnTo') ?? '/studio/reviews', location.origin).searchParams;
 let failPublishOnce = params.has('failPublishOnce') || reviewReturnParams.has('failPublishOnce');
@@ -142,12 +140,12 @@ function App(){
   :pathname==='/studio/library'?<section className="space-y-6"><ContentInventory {...shared} title="Thư viện nội dung" creatableTypes={['resource']} requestableKeys={libraryRows.map(row=>`${row.content_type}:${row.content_id}`)} rows={libraryRows}/></section>
   :pathname==='/admin/roles'?<RoleManager scope={scope} actorId={FIXTURE_ACTOR_ID}/>
   :pathname==='/admin/mcp'?central&&permissions.includes('user.manage.global')?<McpBlockView initialUserId={new URLSearchParams(location.search).get('userId')??''} actorId={FIXTURE_ACTOR_ID}/>:<AdminForbidden/>
-  :pathname==='/admin'?<Suspense fallback={null}><AdminOverviewFixture permissions={permissions} entries={entries} central={central} scope={scope}/></Suspense>
+  :pathname==='/admin'?<Suspense fallback={null}><AdminOverviewFixture permissions={permissions} central={central} scope={scope}/></Suspense>
   :pathname==='/admin/branches'?<Suspense fallback={null}><BranchesFixture canManage={permissions.includes('branch.manage')} scope={scope} permissions={permissions}/></Suspense>
   :pathname.startsWith('/admin/branches/')?scopes.some(option=>option.scope.kind==='branch'&&option.scope.branchId===pathname.split('/').at(-1))?<Suspense fallback={null}><SchoolDetailFixture branchId={pathname.split('/').at(-1)!} permissions={permissions} scope={scope} scopeOptions={scopes}/></Suspense>:<AdminForbidden/>
   :pathname==='/admin/audit'?<Suspense fallback={null}><AuditFixture/></Suspense>
   :pathname.startsWith('/admin/users/')?<MemberProfile userId={pathname.split('/').at(-1)!} scope={scope} actorId={FIXTURE_ACTOR_ID} canManageMcpAccess={central&&permissions.includes('user.manage.global')}/>
-  :pathname==='/admin/users'?<MembersDirectory scope={scope} actorId={FIXTURE_ACTOR_ID} stats={memberStats(scope)}/>
+  :pathname==='/admin/users'?<MembersDirectory scope={scope} actorId={FIXTURE_ACTOR_ID}/>
   :<section><h1>Fixture route unavailable</h1><p>{pathname} is not a rendered Admin screen.</p></section>;
  if(pathname==='/app/profile')return <NextIntlClientProvider locale={locale} messages={messages} timeZone={TIME_ZONE}><AppShell userName="Nguyễn Minh Anh" initials="MA" theme={new URLSearchParams(location.search).get('theme')==='dark'?'dark':'light'}>{content}</AppShell></NextIntlClientProvider>;
  if(pathname==='/account/school-context')return <NextIntlClientProvider locale={locale} messages={messages} timeZone={TIME_ZONE}><CanvasProvider>{content}</CanvasProvider></NextIntlClientProvider>;

@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './studio-harness/workspace-tools';
 import { expect, test } from '@playwright/test';
 import { openRolePage, unavailableRoleStorageStateMessage } from './support/auth';
 import { withDisposableStudioImport } from './support/studio-import-fixture';
@@ -18,7 +19,7 @@ test.describe('@main-unique disposable Studio import and publication', () => {
         });
         const workspaceResponse = await page.goto(`/studio/courses/${courseId}`);
         expect(workspaceResponse?.status()).toBeLessThan(400);
-        await page.getByRole('button', { name: 'More actions' }).click();
+        await page.getByRole('button', { name: 'Advanced tools' }).click();
         await page.getByRole('button', { name: 'Import', exact: true }).click();
         const imported = page.getByRole('dialog', { name: 'Import course content' });
         await imported.getByLabel('JSON document').fill(JSON.stringify(inlineCourse, null, 2));
@@ -28,6 +29,7 @@ test.describe('@main-unique disposable Studio import and publication', () => {
         expect(writes).toEqual([]);
         const outline = page.getByRole('navigation', { name: 'Course outline' });
         await outline.getByRole('button', { name: /^What is AI/ }).click();
+        await openWorkspaceJson(page);
         const editor = page.getByRole('textbox', { name: 'JSON editor for what-is-ai' });
         await expect(editor).toBeVisible();
         const preview = page.getByRole('region', { name: 'Preview', exact: true });
@@ -49,6 +51,7 @@ test.describe('@main-unique disposable Studio import and publication', () => {
         await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
         await page.reload();
         await outline.getByRole('button', { name: /^What is AI/ }).click();
+        await openWorkspaceJson(page);
         await expect(editor).toBeVisible();
         // Publishing goes through review (PublishDialog is gone): submit the saved revision from the
         // workspace's workflow panel, then approve and publish it from /studio/reviews with the course checklist.
@@ -77,7 +80,7 @@ test.describe('@main-unique disposable Studio import and publication', () => {
         await expect(publishDialog).toBeHidden();
 
         await page.goto(`/studio/courses/${courseId}`);
-        await page.getByRole('button', { name: 'More actions' }).click();
+        await page.getByRole('button', { name: 'Advanced tools' }).click();
         await page.getByRole('button', { name: 'Versions', exact: true }).click();
         const versions = page.getByRole('dialog', { name: 'Published versions' });
         await expect(versions.getByRole('heading', { name: 'Version 1' })).toBeVisible();

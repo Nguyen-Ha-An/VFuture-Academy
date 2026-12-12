@@ -140,6 +140,7 @@ export type ExamAttempt = {
   /** Grading complete: the score and manual feedback are the learner's. Null on historical rows. */
   resultAvailableAt?: string | null;
   integrityEventCount: number;
+  review?: ReturnType<typeof import('@/features/exams/review-policy').reviewAccess>;
   pendingManualQuestions: PendingManualQuestion[];
 };
 

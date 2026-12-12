@@ -8,16 +8,13 @@ import { scopeKey, type AdminScope, type AdminScopeOption } from '@/lib/admin-sc
 import { buildSchoolNavigation, SchoolNavigationRequestSchema, type SchoolNavigationRequest } from '@/features/admin/school-navigation';
 import { SchoolScopeContinue } from '@/features/admin/components/SchoolScopeNavigation';
 import { AdminForbidden } from '@/features/admin/ui/AdminForbidden';
-import type { AdminOverviewData } from '@/features/admin/dashboard';
 import type { AdminAuditEntry } from '@/features/admin/management-contracts';
 import { AdminOverviewView } from '@/features/admin/ui/AdminOverviewView';
-import { buildAdminOverviewView } from '@/features/admin/ui/overview/view-model';
 import { AuditView, type AuditViewRow } from '@/app/admin/audit/AuditView';
 import { SchoolDetailView, type SchoolDetailStat } from '@/app/admin/branches/SchoolDetailView';
 import { CourseTeachersManager } from '@/features/teaching/ui/CourseTeachersManager';
 import type { Permission } from '@/lib/permissions';
 import { routes } from '@/lib/routes';
-import type { WorkspaceEntries } from '@/lib/workspace-navigation';
 
 /**
  * Browser-harness-only fixtures for the Catmin admin page views (overview, schools, school detail,
@@ -26,9 +23,7 @@ import type { WorkspaceEntries } from '@/lib/workspace-navigation';
 
 /** Relative to the real clock, so feeds read "x hours ago" whenever the harness runs. */
 const NOW = Date.now();
-const DAY = 86_400_000;
 const iso = (offset: number) => new Date(NOW - offset).toISOString();
-const utcDay = (daysAgo: number) => iso(daysAgo * DAY).slice(0, 10);
 
 const PEOPLE: Array<[string, string]> = FIXTURE_PEOPLE.slice(0, 5).map(([id, name]) => [id, name]);
 
@@ -63,56 +58,32 @@ function auditEntries(count: number): AdminAuditEntry[] {
   });
 }
 
-export const OVERVIEW_DATA: AdminOverviewData = {
-  members: 1284,
-  schools: SCHOOLS.length,
-  enrollments: 3645,
-  pendingGrading: 62,
-  pendingReview: 6,
-  publishedContent: 76,
-  pendingInvitations: 3,
-  activeLearners: {
-    current: 771,
-    previous: 702,
-    period: { from: utcDay(29), to: utcDay(0) },
-    previousPeriod: { from: utcDay(59), to: utcDay(30) },
-  },
-  activitySeries: Array.from({ length: 30 }, (_, index) => ({
-    day: utcDay(29 - index),
-    lessonCompletions: [42, 58, 61, 55, 70, 24, 12][index % 7]! + index,
-    attempts: [18, 26, 30, 22, 35, 9, 4][index % 7]! + Math.round(index / 2),
-  })),
-  schoolRanking: SCHOOLS.slice(0, 5).map((school) => ({ branchId: school.id, name: school.name, activeLearners30d: SCHOOL_REPORTS[school.id]!.activeLearners30d })),
-  reviewPipeline: { pending: 6, changesRequested: 3, approved: 2 },
-  recentActivity: auditEntries(8),
-  actors: Object.fromEntries(PEOPLE.map(([id, name]) => [id, { name, avatarUrl: null }])),
-};
-
-export function AdminOverviewFixture({ permissions, entries, central, scope }: { permissions: Permission[]; entries: WorkspaceEntries; central: boolean; scope: AdminScope }) {
+export function AdminOverviewFixture({ permissions, central, scope }: { permissions: Permission[]; central: boolean; scope: AdminScope }) {
   const t = useTranslations('centralAdmin');
   const locale = useLocale();
-  const data = structuredClone(OVERVIEW_DATA);
   const model = window.__adminFixture.readModel(scope);
-  data.members = model.members.length;
-  data.schools = model.schools.length;
-  if (fixtureScenario() === 'empty') Object.assign(data, { members: 0, enrollments: 0, pendingGrading: 0, pendingReview: 0, pendingInvitations: 0, recentActivity: [], activitySeries: [], schoolRanking: [], reviewPipeline: { pending: 0, changesRequested: 0, approved: 0 }, activeLearners: { ...data.activeLearners!, current: 0, previous: 0 } });
-  if (fixtureScenario() === 'sparse') Object.assign(data, { pendingGrading: 1, pendingReview: 1, recentActivity: data.recentActivity?.slice(0, 1), schoolRanking: data.schoolRanking?.slice(0, 1), reviewPipeline: { pending: 1, changesRequested: 0, approved: 0 } });
-  if (fixtureScenario() === 'error') Object.assign(data, { activeLearners: undefined, activitySeries: undefined, schoolRanking: undefined, recentActivity: undefined, unavailable: ['activeLearners', 'activitySeries', 'schoolRanking', 'recentActivity'] });
-  return <AdminOverviewView {...buildAdminOverviewView({
-    data: central ? data : { ...data, schools: undefined, schoolRanking: undefined, reviewPipeline: undefined, pendingReview: undefined, publishedContent: undefined },
-    permissions,
-    entries,
-    locale,
-    eyebrow: central ? t('central') : model.schools[0]?.name ?? t('central'),
-    title: t('overview'),
-    description: t('overviewDescription'),
-  })} />;
+  const failed = fixtureScenario() === 'error';
+  const canInvite = permissions.includes('member.read') && permissions.includes('membership.manage');
+  const canAssign = permissions.includes('branch.read') && permissions.includes('teaching.assignment.manage');
+  const school = model.schools.find((row) => row.id === 'ans');
+  return <AdminOverviewView
+    title={t('overview')}
+    eyebrow={central ? t('central') : model.schools[0]?.name ?? t('scope')}
+    invitations={!canInvite ? undefined : failed ? null : model.invitations
+      .filter((row) => row.status === 'pending')
+      .map((row) => ({ ...row, branchName: model.schools.find((entry) => entry.id === row.branchId)?.name ?? row.branchId }))}
+    courses={!canAssign ? undefined : failed ? null : !school || fixtureScenario() === 'empty' ? [] : [{
+      branchId: school.id, branchName: school.name, courseId: 'fixture-course',
+      title: locale === 'vi' ? 'Python cơ bản' : 'Python foundations',
+      href: routes.admin.branch(school.id, { tab: 'courses', courseId: 'fixture-course' }),
+    }]}
+  />;
 }
 
 export function BranchesFixture({ canManage, scope, permissions }: { canManage: boolean; scope: AdminScope; permissions: Permission[] }) {
   const schools = window.__adminFixture.readModel(scope).schools;
   const rows = fixtureScenario() === 'empty' ? [] : fixtureScenario() === 'sparse' ? schools.slice(0, 1) : schools;
-  return <BranchesManager initialBranches={rows} scope={scope} actorId={FIXTURE_ACTOR_ID} reports={fixtureScenario() === 'error' ? 'unavailable' : permissions.includes('report.branch.read') ? SCHOOL_REPORTS : undefined} canManage={canManage} />;
+  return <BranchesManager initialBranches={rows} teacherManagementSchoolIds={permissions.includes('teaching.assignment.manage') ? rows.map(row => row.id) : []} scope={scope} actorId={FIXTURE_ACTOR_ID} reports={fixtureScenario() === 'error' ? 'unavailable' : permissions.includes('report.branch.read') ? SCHOOL_REPORTS : undefined} canManage={canManage} />;
 }
 type FixtureScopeContext = { scope: AdminScope; scopeOptions: AdminScopeOption[] };
 
@@ -191,6 +162,7 @@ export function SchoolDetailFixture({ branchId, permissions, scope, scopeOptions
       ...(reports ? [{ key: 'reports', label: t('reports'), href: reports.href, navigation: reports, current: false, external: true }] : []),
     ]}
     tabsLabel={to('sections')}
+    teacherManagement={availableTabs.includes('courses') && tab !== 'courses' ? { href: tabHref('courses'), label: t('manageTeachers') } : undefined}
     enter={enter ? { navigation: enter, label: t('enterSchool') } : undefined}
     stats={tab === 'overview' ? stats : undefined}
     unavailableLabel={to('unavailable')}
@@ -205,7 +177,7 @@ export function SchoolDetailFixture({ branchId, permissions, scope, scopeOptions
       labels: { member: to('columns.member'), roles: to('columns.roles'), status: to('columns.status'), empty: tab === 'staff' ? to('emptyStaff') : to('emptyMembers'), unavailable: to('membersUnavailable'), pagination: to('pagination') },
       action: tab === 'overview' ? { label: to('viewAllMembers'), href: tabHref('members') } : undefined,
     } : undefined}
-    content={tab === 'courses' ? <CourseTeachersManager branchId={branchId} locale={locale === 'en' ? 'en' : 'vi'} /> : undefined}
+    content={tab === 'courses' ? <CourseTeachersManager branchId={branchId} courseId={params.get('courseId') ?? undefined} locale={locale === 'en' ? 'en' : 'vi'} /> : undefined}
     note={tab === 'cms' ? to('cmsDescription') : undefined}
   />;
 }

@@ -17,7 +17,7 @@ const exam = { kind: 'exam', learnerName: 'Learner', attempt: { attemptId: 'atte
 const messages = staffUiTestMessages(en, 'en');
 const completedAttempt = { attemptId: 'attempt-1', branchId: 'branch-a', courseVersionId: 'version-1', itemId: 'exam-1', status: 'graded', releasedAt: null, resultAvailableAt: '2026-09-07T04:10:00.000Z', points: 3, maxPoints: 5, percent: 60 };
 
-function view(kind: 'assignments' | 'exams', canRelease = false, extra: Partial<ComponentProps<typeof GradingWorkbench>> = {}) { return render(<NextIntlClientProvider locale="en" messages={messages}><GradingWorkbench kind={kind} id="id" actorId="actor" scope="branch:branch-a" locale="en" canRelease={canRelease} {...extra} /></NextIntlClientProvider>); }
+function view(kind: 'assignments' | 'exams', canRelease = false, extra: Partial<ComponentProps<typeof GradingWorkbench>> = {}) { return render(<NextIntlClientProvider locale="en" messages={messages}><GradingWorkbench kind={kind} id={kind === "assignments" ? "submission-1" : "id"} actorId="actor" scope="branch:branch-a" locale="en" canRelease={canRelease} {...extra} /></NextIntlClientProvider>); }
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); window.history.replaceState({}, '', '/'); });
 
@@ -28,7 +28,7 @@ describe('grading detail request contract', () => {
     view(kind);
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     const url = new URL(String(fetcher.mock.calls[0][0]), 'https://academy.example');
-    expect(url.pathname).toBe(`/api/v1/studio/grading/${kind}/id`);
+    expect(url.pathname).toBe(`/api/v1/studio/grading/${kind}/${kind === "assignments" ? "submission-1" : "id"}`);
     expect(url.searchParams.get('branchId')).toBe('branch-a');
     expect(url.searchParams.get('locale')).toBe('en');
   });
@@ -43,6 +43,13 @@ describe('grading workbench · assignments', () => {
     expect(snapshot).toHaveTextContent('Submitted late');
     expect(snapshot).toHaveTextContent('5 Nov 2026');
     expect(snapshot).not.toHaveTextContent(/penalty/i);
+  });
+
+  it('refuses to grade a response for a different submission', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: assignment })));
+    view('assignments', false, { id: 'different' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The submission does not match this request.');
+    expect(screen.queryByRole('button', { name: 'Complete grading' })).not.toBeInTheDocument();
   });
 
   it('does not infer a late or on-time status for historical records', async () => {
@@ -84,7 +91,7 @@ describe('grading workbench · assignments', () => {
 
   it('saves a partial draft but refuses completion until every criterion is scored', async () => {
     const twoCriteria = { ...assignment, submission: { ...assignment.submission, grade: undefined }, source: { ...assignment.source, rubric: { criteria: [{ id: 'quality', name: 'Quality', maxPoints: 4 }, { id: 'depth', name: 'Depth', maxPoints: 4 }] } } };
-    const fetchMock = vi.fn().mockResolvedValueOnce(json({ data: twoCriteria })).mockResolvedValue(json({ data: { submission: { ...twoCriteria.submission, grade: { rubricScores: { quality: 3 }, feedback: '', decision: 'approved', released: false, totalPoints: 3, maxPoints: 8, gradedAt: '2026-09-07T01:00:00.000Z' } } } }));
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ data: twoCriteria })).mockResolvedValue(json({ data: { submission: { ...twoCriteria.submission, status: 'in_review', grade: { passed: false, rubricScores: { quality: 3 }, feedback: '', decision: 'approved', released: false, totalPoints: 3, maxPoints: 8, gradedAt: '2026-09-07T01:00:00.000Z' } } } }));
     vi.stubGlobal('fetch', fetchMock);
     view('assignments');
     await userEvent.type(await screen.findByRole('spinbutton', { name: /^Quality \(/ }), '3');
@@ -96,6 +103,46 @@ describe('grading workbench · assignments', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1][1].body)).release).toBe(false);
     await userEvent.type(screen.getByRole('spinbutton', { name: /^Depth \(/ }), '2');
     expect(screen.getByRole('button', { name: 'Complete grading' })).toBeEnabled();
+  });
+
+  it.each(['approved', 'changes_requested'] as const)('retains bilingual feedback without a rubric, then releases %s', async decision => {
+    const grade = { rubricScores: {}, feedback: { en: 'Clear', vi: 'Rõ ràng' }, released: false,
+      decision, maxPoints: null, totalPoints: null, passed: null, gradedAt: '2026-09-07T00:00:00Z' };
+    const submission = { ...assignment.submission, status: 'in_review', grade };
+    const draft = { ...grade, feedback: { ...grade.feedback, en: 'Clear evidence' }, gradedAt: '2026-09-07T01:00:00Z' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json({ data: { ...assignment, submission, source: { ...assignment.source, rubric: null } } }))
+      .mockResolvedValueOnce(json({ data: { submission: { ...submission, grade: draft } } }))
+      .mockResolvedValueOnce(json({ data: { submission: { ...submission, status: decision,
+        grade: { ...draft, released: true, gradedAt: '2026-09-07T02:00:00Z' } } } }));
+    vi.stubGlobal('fetch', fetchMock);
+    view('assignments');
+    await userEvent.type(await screen.findByDisplayValue('Clear'), ' evidence');
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\s*\/\s*0/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save grading draft' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Grading draft saved.');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ rubricScores: {}, decision, feedback: draft.feedback,
+      expectedGradedAt: grade.gradedAt, release: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Complete grading' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('The learner can see the decision and feedback.');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).expectedGradedAt).toEqual(draft.gradedAt);
+    expect(screen.getByText(decision === 'approved' ? 'Approved' : 'Changes requested')).toBeInTheDocument();
+    expect(screen.getByText('Clear evidence')).toBeInTheDocument();
+    expect(screen.queryByText(/score|0\s*\/\s*0/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Complete grading' })).not.toBeInTheDocument();
+  });
+
+  it.each([{ id: 'other' }, { status: 'approved' }, { grade: undefined }])('retains unsaved work after an invalid draft confirmation %j', async invalid => {
+    const submission = { ...assignment.submission, status: 'in_review', grade: { ...assignment.submission.grade,
+      feedback: 'Existing feedback!', gradedAt: '2026-09-07T01:00:00Z' }, ...invalid };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ data: assignment })).mockResolvedValueOnce(json({ data: { submission } })));
+    view('assignments');
+    await userEvent.type(await screen.findByDisplayValue('Existing feedback'), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Save grading draft' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Existing feedback!')).toBeInTheDocument();
   });
 
   it('blocks a draft save whose score exceeds the criterion maximum', async () => {
@@ -117,6 +164,12 @@ describe('grading workbench · assignments', () => {
     vi.stubGlobal('fetch', fetchMock);
     view('assignments');
     await screen.findByDisplayValue('Existing feedback');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Feedback' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Feedback' }), 'Published feedback');
+    const score = screen.getByRole('spinbutton', { name: /^Quality/ });
+    await userEvent.clear(score);
+    await userEvent.type(score, '4');
+    await userEvent.click(screen.getByRole('radio', { name: 'Approved' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete grading' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Grading completed. The learner can see the score and feedback.');
     expect(screen.getByRole('heading', { name: 'Completed result' })).toBeInTheDocument();
@@ -191,6 +244,21 @@ describe('grading workbench · assignments', () => {
 });
 
 describe('grading workbench · exams', () => {
+  it('keeps group containers and blank essays read-only and uses the leaf rubric maximum', async () => {
+    const group = { ...exam.questions[0], type: 'question_group', questionId: 'group', result: { status: 'pending_manual', points: 1 } };
+    const essay = { ...exam.questions[1], manual: true, maxPoints: 6, manualFeedback: { en: 'English feedback', vi: 'Nhận xét' } };
+    const blank = { ...essay, questionId: 'blank', manual: false, answer: null, manualFeedback: null, manualPoints: null };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: { ...exam, questions: [group, blank, essay] } })));
+    view('exams');
+    expect(await screen.findByText(/Group scores are calculated automatically/)).toBeVisible();
+    expect(screen.queryByLabelText(/^Points/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /2\. Essay/ }));
+    expect(screen.queryByLabelText(/^Points/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /3\. Essay/ }));
+    expect(await screen.findByLabelText('Points / 6')).toHaveValue(2);
+    expect(screen.getByLabelText('Feedback')).toHaveValue('English feedback');
+  });
+
   it('keeps automatic questions read-only and loads manual points', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ data: exam }))); view('exams', true);
     expect(await screen.findByText('This question is automatically graded and read-only.')).toBeInTheDocument();
@@ -436,7 +504,7 @@ describe('grading workbench · navigation', () => {
     const rendered = view('assignments');
     rendered.rerender(<NextIntlClientProvider locale="en" messages={messages}><GradingWorkbench kind="assignments" id="new-id" actorId="actor" scope="branch:branch-a" locale="en" /></NextIntlClientProvider>);
     expect(screen.getByText('Loading grading workbench…')).toBeInTheDocument();
-    resolveNew(json({ data: { ...assignment, source: { ...assignment.source, itemId: 'new-source' } } }));
+    resolveNew(json({ data: { ...assignment, submission: { ...assignment.submission, id: 'new-id', itemId: 'new-source' }, source: { ...assignment.source, itemId: 'new-source' } } }));
     expect(await screen.findByText('Reviewing Learner · attempt 1')).toBeInTheDocument();
     expect(screen.queryByText('new-source')).not.toBeInTheDocument();
     expect(screen.getAllByText('Pinned assignment').length).toBeGreaterThan(1);
@@ -481,7 +549,7 @@ describe('grading workbench · navigation', () => {
 
   it('keeps the Vietnamese queue label', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => json({ data: assignment })));
-    render(<NextIntlClientProvider locale="vi" messages={staffUiTestMessages(viMessages, 'vi')}><GradingWorkbench kind="assignments" id="id" actorId="actor" scope="branch:branch-a" locale="vi" /></NextIntlClientProvider>);
+    render(<NextIntlClientProvider locale="vi" messages={staffUiTestMessages(viMessages, 'vi')}><GradingWorkbench kind="assignments" id="submission-1" actorId="actor" scope="branch:branch-a" locale="vi" /></NextIntlClientProvider>);
     expect(await screen.findByRole('link', { name: 'Quay lại danh sách' })).toHaveAttribute('href', '/grading/queue');
   });
 
@@ -552,7 +620,7 @@ describe('grading workbench · resolved titles', () => {
 
 describe('grading workbench · status', () => {
   it('announces through a single status region, with no toast', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(json({ data: assignment })).mockResolvedValue(json({ data: { submission: assignment.submission } }));
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ data: assignment })).mockResolvedValue(json({ data: { submission: { ...assignment.submission, status: 'in_review', grade: { ...assignment.submission.grade, gradedAt: '2026-09-07T01:00:00Z' } } } }));
     vi.stubGlobal('fetch', fetchMock);
     view('assignments');
     await screen.findByDisplayValue('Existing feedback');

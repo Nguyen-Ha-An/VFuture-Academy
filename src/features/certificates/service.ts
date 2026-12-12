@@ -156,7 +156,9 @@ function certificateYear(at: Date): string {
 }
 
 function localizedTitle(metaValue: unknown, locale: Locale, defaultLocale: Locale): string {
-  const title = record(record(metaValue)?.title);
+  const raw = record(metaValue)?.title;
+  if (typeof raw === 'string') return raw;
+  const title = record(raw);
   if (!title) return '';
   return resolveL10nString(title as L10nString, locale, defaultLocale);
 }

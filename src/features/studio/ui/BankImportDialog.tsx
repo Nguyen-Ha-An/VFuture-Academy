@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -52,7 +53,7 @@ export function BankImportDialog() {
         setMessageKind('error');
         return;
       }
-      const response = await fetch('/api/v1/studio/bank', {
+      const response = await staffFetch('/api/v1/studio/bank', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: text,

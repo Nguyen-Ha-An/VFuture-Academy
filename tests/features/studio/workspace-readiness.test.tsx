@@ -103,6 +103,21 @@ describe('course workspace header readiness', () => {
     expect(await screen.findByText('Changes requested')).toHaveAttribute('data-tone', 'danger');
   });
 
+  it('refuses to submit when the author changes the draft during validation', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const validate = vi.fn(() => pending);
+    vi.stubGlobal('fetch', validate);
+    renderWorkspace();
+    await waitFor(() => expect(mocks.beforeSubmit).not.toBeNull());
+    const submission = mocks.beforeSubmit!();
+    await waitFor(() => expect(validate).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Title (EN)' })[0]!, { target: { value: 'New title' } });
+    finish(Response.json({ data: clean }));
+    await expect(submission).resolves.toEqual({ ok: false, message: enMessages.studioWorkspace.saveBeforePublish });
+    expect(screen.getByRole('button', { name: 'Readiness 0/6' })).toBeInTheDocument();
+  });
+
   it('returns the blocking validation errors to the workflow panel instead of "save first"', async () => {
     const report: ValidationReport = { ok: false, errors: [diagnostic('E_ANSWER_SHAPE', 'error', 'Answer key has the wrong shape: options')], warnings: [], summary };
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: report }), { status: 200, headers: { 'content-type': 'application/json' } })));

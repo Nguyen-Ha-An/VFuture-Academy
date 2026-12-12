@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import "@/features/admin/ui/admin.css";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -64,7 +65,7 @@ export function McpBlockView({
     setLoading(true);
     try {
       const next = await responseData<McpBlockStatus>(
-        await fetch(scopedUrl('/api/v1/admin/mcp/blocks', { kind: 'central' }, { actorId, userId }), {
+        await staffFetch(scopedUrl('/api/v1/admin/mcp/blocks', { kind: 'central' }, { actorId, userId }), {
           cache: 'no-store',
           signal: controller.signal,
         }),
@@ -120,7 +121,7 @@ export function McpBlockView({
     setSaving(true);
     setSaveFailed(false);
     try {
-      const response = await fetch(scopedUrl('/api/v1/admin/mcp/blocks', { kind: 'central' }, { actorId }), {
+      const response = await staffFetch(scopedUrl('/api/v1/admin/mcp/blocks', { kind: 'central' }, { actorId }), {
         method: action === 'block' ? 'POST' : 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action === 'block' && reason.trim()

@@ -4,4 +4,4 @@ import type { WorkspaceTheme } from '@/features/workspace-ui/theme';
 export type StaffIdentity = { name: string; email: string | null; avatarUrl: string | null; initials: string };
 
 /** Per-request chrome state the staff shell renders on the server so the first paint matches the client. */
-export type StaffChrome = { theme: WorkspaceTheme; sidebarOpen: boolean; identity: StaffIdentity };
+export type StaffChrome = { savedScope?: string; theme: WorkspaceTheme; identity: StaffIdentity };

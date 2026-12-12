@@ -1,3 +1,4 @@
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import type { UploadedFile, UploadProgress } from '@/content-engine/render/runtime';
 import { MAX_SUBMISSION_UPLOAD_MB } from '@/content-engine/schema/uploads';
 
@@ -84,7 +85,7 @@ function transferWithProgress(url: string, file: File, options: UploadOptions) {
 async function performDirectUpload(file: File, context: UploadContext, options: UploadOptions): Promise<DirectUploadedFile> {
   assertNotAborted(options.signal);
   if (file.size < 1 || file.size > MAX_SUBMISSION_UPLOAD_MB * 1024 * 1024) throw new DirectUploadError('FILE_TOO_LARGE', 'Choose a nonempty file up to 50 MiB');
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const fetchImpl = options.fetchImpl ?? staffFetch;
   const key = JSON.stringify(context), previous = retries.get(file);
   const uploadId = previous?.context === key ? previous.id : crypto.randomUUID();
   retries.set(file, { context: key, id: uploadId });

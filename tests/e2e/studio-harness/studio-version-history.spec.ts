@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './workspace-tools';
 import { expect, test } from '@playwright/test';
 import messages from '../../../src/messages/en.json';
 import manifest from '../../../src/content-engine/fixtures/minimal/course.json';
@@ -72,7 +73,7 @@ for (const readOnly of [false, true]) test(`published versions ${readOnly ? 'rem
     await history.getByRole('button', { name: messages.workspace.versions.restore, exact: true }).click();
     await expect(history).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: 'Restored course' })).toBeVisible();
-    await page.getByRole('tab', { name: 'JSON', exact: true }).click();
+    await openWorkspaceJson(page);
     await expect(page.locator('.cm-content')).toContainText('Restored course');
     expect(await page.evaluate(() => JSON.parse(window.__studioEditorSource!()))).toEqual(canonical.manifest);
     await expect.poll(() => saved).toEqual(canonical);

@@ -82,7 +82,7 @@ export function AuditView({ title, description, filters, familyOptions, actorFil
                 placeholder={labels.targetPlaceholder}
                 defaultValue={filters.target}
                 maxLength={160}
-                className="w-full min-w-48 flex-1 sm:max-w-xs"
+                className="w-full min-w-0 flex-1 sm:max-w-xs"
               />
               <Button type="submit" variant="outline">{labels.apply}</Button>
               {clearHref ? (

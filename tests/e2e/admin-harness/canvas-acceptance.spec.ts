@@ -27,30 +27,10 @@ for (const lang of ['en', 'vi'] as const) {
           expect(await seriousAxeFindings(page), route).toEqual([]);
           if (route === '/admin') {
             const overview = overviewMessages[lang].overview;
-            const summary = page.locator('main dl[data-slot="stat-grid"]');
-            const expected = [
-              { label: overview.kpi.members, href: '/admin/users' },
-              { label: overview.kpi.activeLearners, value: '771' },
-              { label: overview.kpi.pendingGrading, value: '62', href: '/grading/queue?status=pending' },
-              { label: overview.kpi.pendingReview, value: '6', href: '/studio/reviews' },
-            ];
-            // Waiting counts moved into the compact summary when Work waiting was removed.
-            // Check each actual metric and its action, rather than only the number of terms.
-            await expect(summary.locator('dt')).toHaveText(expected.map(metric => metric.label));
-            for (const metric of expected) {
-              const card = summary.locator('[data-slot="stat-card"]').filter({ has: page.getByText(metric.label, { exact: true }) });
-              await expect(card).toHaveCount(1);
-              await expect(card.locator('dd')).toHaveCount(1);
-              const value = card.locator('dd > span').first();
-              if (metric.value) await expect(value).toHaveText(metric.value);
-              else await expect(value).not.toBeEmpty();
-              if (metric.href) await expect(card.getByRole('link', { name: metric.label, exact: true })).toHaveAttribute('href', metric.href);
-            }
-            await expect(page.getByRole('region', { name: overview.pipeline.title, exact: true })).toHaveCount(0);
-            await expect(page.locator('main .admin-work')).toHaveCount(0);
-            for (const label of [overview.kpi.pendingGrading, overview.kpi.pendingReview]) {
-              await expect(page.locator('main').getByText(label, { exact: true })).toHaveCount(1);
-            }
+            const main = page.locator('main');
+            await expect(main.getByRole('region', { name: overview.invitations }).getByRole('link')).toHaveAttribute('href', '/admin/users?invitationId=00000000-0000-4000-8000-000000000301');
+            await expect(main.getByRole('region', { name: overview.courses }).getByRole('link')).toHaveAttribute('href', '/admin/branches/ans?tab=courses&courseId=fixture-course');
+            await expect(main.locator('[data-slot="stat-grid"], [data-slot="activity-feed"], [data-slot="chart-card"]')).toHaveCount(0);
           }
           if (route === '/admin/users') {
             const invite = page.getByRole('button', { name: (lang === 'en' ? baseEn : baseVi).memberAdmin.inviteMember, exact: true });
@@ -70,7 +50,7 @@ for (const lang of ['en', 'vi'] as const) {
 
 test('320px invitation actions remain reachable by keyboard and preserve revocation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.goto(withQuery('/admin/users', { lang: 'en', theme: 'dark' }));
+  await page.goto(withQuery('/admin/users', { lang: 'en', theme: 'dark', tab: 'invitations' }));
   const actions = page.getByRole('button', { name: `${memberMessages.en.members.invitationActions}: thao.nguyen@example.test`, exact: true });
   await expect(actions).toBeVisible();
   await actions.focus();
@@ -81,10 +61,33 @@ test('320px invitation actions remain reachable by keyboard and preserve revocat
   expect(await seriousAxeFindings(page)).toEqual([]);
   await revoke.focus();
   await page.keyboard.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: baseEn.memberAdmin.confirm }).click();
   const invitation = page.getByRole('row').filter({ hasText: 'thao.nguyen@example.test' });
   await expect(invitation).not.toContainText('Pending');
   await expect(page.getByRole('menu')).toBeHidden();
   await settle(page.locator('body'));
   await expectNoHorizontalScroll(page);
   expect(await seriousAxeFindings(page)).toEqual([]);
+});
+
+
+test('Admin home links to one invitation and reissues it atomically at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(withQuery('/admin', { lang: 'en', theme: 'light' }));
+  await page.getByRole('link', { name: /thao.nguyen@example.test/ }).click();
+  await expect(page.getByRole('table')).toHaveCount(1);
+  await expect(page.getByText('quang.le@example.test')).toHaveCount(0);
+  await page.getByRole('button', { name: /Invitation actions/ }).click();
+  await page.getByRole('menuitem', { name: baseEn.memberAdmin.reissue }).click();
+  await page.getByRole('dialog').getByRole('button', { name: baseEn.memberAdmin.confirm }).click();
+  const sheet = page.getByRole('dialog', { name: baseEn.memberAdmin.inviteMember });
+  await expect(sheet.getByRole('link')).toHaveAttribute('href', /invite\/local-fixture/);
+  await expectNoHorizontalScroll(page);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  const requests = await page.evaluate(() => window.__adminFixture.requests.filter((request) => request.method === 'POST'));
+  expect(requests.map((request) => request.path)).toEqual(['/api/v1/admin/invitations/00000000-0000-4000-8000-000000000301/reissue']);
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await expect(page.getByText('Pending', { exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page);
 });

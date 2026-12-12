@@ -45,8 +45,9 @@ describe('scoped Admin server pages', () => {
 
     expect(mocks.adminPageContext).toHaveBeenCalledWith('member.read');
     expect(page.props.scope).toBe(context.scope);
-    expect(page.props.stats).toEqual({ members: 7, learners: null, suspended: null });
-    expect(mocks.managementRead).toHaveBeenCalledExactlyOnceWith(context, 'dashboard', {}, database);
+    expect(page.props.actorId).toBe(context.actor.userId);
+    expect(mocks.managementRead).not.toHaveBeenCalled();
+    expect(mocks.supabaseService).not.toHaveBeenCalled();
   });
 
   it('redirects the old report entry to Assessment & grading while retaining filters', async () => {

@@ -1,4 +1,5 @@
 "use client";
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { ReviewDependencies, ReviewHistory } from '@/features/content-review/ReviewMetadata';
 import { ReviewSourcePreview } from '@/features/content-review/ReviewSourcePreview';
 import { ContentWorkflowPanel, type ContentWorkflow } from '@/features/content-review/ContentWorkflowPanel';
@@ -17,8 +18,6 @@ import { DataToolbar, useUrlParamUpdater } from "@/features/staff-ui/components/
 import { EmptyState } from "@/features/staff-ui/components/EmptyState";
 import { RowActions, type RowAction } from "@/features/staff-ui/components/RowActions";
 import { StatusBadge } from "@/features/staff-ui/components/StatusBadge";
-import { StatCard } from "@/features/staff-ui/components/StatCard";
-import { StatGrid } from "@/features/staff-ui/components/StatGrid";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StaffPageHeader } from "@/features/workspace/ui/StaffPageHeader";
 import { contentEditorHref } from "@/features/content-review/lifecycle";
@@ -43,6 +42,8 @@ export type ContentRow = {
   revision_key: string;
   review_status: string | null;
   studio_href: string;
+  editable?: boolean;
+  workflowAllowed?: boolean;
 };
 export type ReviewRow = {
   id: string;
@@ -113,7 +114,7 @@ async function readData<T>(
   body?: unknown,
   method = "POST",
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await staffFetch(url, {
     method,
     headers:
       body === undefined ? undefined : { "content-type": "application/json" },
@@ -241,6 +242,8 @@ export function ContentInventory({
   const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), pageCount);
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   const workflowRow = workflowKey ? rowsWithWorkflow.find((row) => `${row.content_type}:${row.content_id}` === workflowKey) ?? null : null;
+  const linkFor = (row: ContentRow) => row.editable === false && !row.studio_href.startsWith("/app/")
+    ? "" : contentEditorHref(row.content_type, row.content_id, row.studio_href);
   const titleOf = (row: ContentRow) => localized(row.title, locale) || row.content_id;
   const typeOf = (key: string) => (t.has(`types.${key}`) ? t(`types.${key}`) : key);
 
@@ -261,21 +264,6 @@ export function ContentInventory({
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
-  // Every row is loaded, so these are honest snapshot counts (no deltas).
-  const stageTotals = rowsWithWorkflow.reduce<Record<string, number>>((totals, row) => {
-    const value = rowStage(row);
-    if (value) totals[value] = (totals[value] ?? 0) + 1;
-    return totals;
-  }, {});
-  const stats = rows.length ? (
-    <StatGrid aria-label={library("stats.label")}>
-      <StatCard label={library("stats.total")} value={rowsWithWorkflow.length} />
-      {(["in_review", "changes_requested", "published"] as const).map((value) => (
-        <StatCard key={value} label={home(`stages.${value}`)} value={stageTotals[value] ?? 0} />
-      ))}
-    </StatGrid>
-  ) : null;
-
   return (
     <div className="canvas-page space-y-5">
       {title ? (
@@ -285,7 +273,6 @@ export function ContentInventory({
             description={creatable.length ? `${description ? `${description} ` : ""}${t("creatingFor", { owner })}` : description}
             actions={createAction}
           />
-          {stats}
         </>
       ) : creatableTypes.length ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -342,7 +329,13 @@ export function ContentInventory({
       >
         {visible.length ? (
           <CanvasDataTable caption={library("listTitle")} rows={visible} rowKey={(row) => `${row.content_type}:${row.content_id}`} columns={[
-            { key: "content", label: t("content"), render: (row) => <div className="max-w-80 whitespace-normal"><Link href={contentEditorHref(row.content_type, row.content_id, row.studio_href)} className="break-words font-medium leading-normal underline-offset-4 hover:underline">{titleOf(row)}</Link><p className="text-xs text-muted-foreground">{typeOf(row.content_type)}</p></div> },
+            { key: "content", label: t("content"), render: (row) => {
+              const href = linkFor(row);
+              return <div className="max-w-80 whitespace-normal">
+                {href ? <Link href={href} className="break-words font-medium leading-normal underline-offset-4 hover:underline">{titleOf(row)}</Link> : <span className="font-medium">{titleOf(row)}</span>}
+                <p className="text-xs text-muted-foreground">{typeOf(row.content_type)}</p>
+              </div>;
+            } },
             { key: "owner", label: t("owner"), render: (row) => ownerName(row.ownership_kind, row.owner_branch_id) },
             { key: "audience", label: t("audience"), render: (row) => audienceLabel(row.audience, branches, t("globalAudience")) },
             { key: "status", label: t("status"), render: (row) => {
@@ -356,11 +349,11 @@ export function ContentInventory({
               const inReview = ["pending", "approved"].includes(row.review_status ?? "");
               const title = titleOf(row);
               const actions: RowAction[] = [];
-              if (requestableKeys.includes(key)) actions.push({ label: busy === key ? t("submitting") : inReview ? t("inReview") : t("requestReview"), disabled: busy !== null || inReview, onSelect: () => requestReview(row) });
-              const editorHref = contentEditorHref(row.content_type, row.content_id, row.studio_href);
+              if (requestableKeys.includes(key) && !["published", "archived"].includes(rowStage(row) ?? "")) actions.push({ label: busy === key ? t("submitting") : inReview ? t("inReview") : t("requestReview"), disabled: busy !== null || inReview, onSelect: () => requestReview(row) });
+              const editorHref = linkFor(row);
               if (editorHref.startsWith("/studio/") && !editorHref.startsWith("/studio/library")) actions.unshift({ label: library("openEditor"), href: editorHref });
-              actions.push({ label: library("reviewWorkflow"), onSelect: () => setWorkflowKey(key) });
-              return <div className="flex items-center gap-2">{row.content_type === "media_asset" && deletableMediaIds.includes(row.content_id) ? <MediaDeleteButton assetId={row.content_id} filename={title} url={url(`/api/v1/studio/media/${encodeURIComponent(row.content_id)}`)} onDeleted={() => router.refresh()} /> : null}<RowActions label={library("rowActions", { title })} items={actions} /></div>;
+              if (row.workflowAllowed !== false && row.editable !== false) actions.push({ label: library("reviewWorkflow"), onSelect: () => setWorkflowKey(key) });
+              return <div className="flex items-center gap-2">{row.content_type === "media_asset" && deletableMediaIds.includes(row.content_id) ? <MediaDeleteButton assetId={row.content_id} filename={title} url={url(`/api/v1/studio/media/${encodeURIComponent(row.content_id)}`)} onDeleted={() => router.refresh()} /> : null}{actions.length ? <RowActions label={library("rowActions", { title })} items={actions} /> : null}</div>;
             } },
           ]} />
         ) : (
@@ -463,7 +456,10 @@ export function ReviewQueue({
       ? { ...row, status: snapshotStatus } : row;
     return transition?.from.includes(current.status) ? { ...current, status: transition.to } : current;
   });
-  const selectedRow = currentRows.find((row) => row.id === selected?.review.id);
+  // Never decide on a different revision from the immutable source on screen.
+  const selectedRow = selected && currentRows.find((row) =>
+    row.id === selected.review.id && row.content_type === selected.review.content_type
+    && row.content_id === selected.review.content_id && row.revision_key === selected.snapshot.revision_key);
   const titleFor = (contentType: string, contentId: string) =>
     localized(titles?.[`${contentType}:${contentId}`], locale) || contentId;
   const submitterFor = (row: ReviewRow) => (row.submitted_by ? submitters?.[row.submitted_by.toLowerCase()] ?? null : null);

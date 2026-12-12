@@ -1,3 +1,4 @@
+import { gradeAttempt } from './manual-grading';
 import type { ExamAnswerRecord, ExamAttemptRecord } from './types';
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -28,19 +29,18 @@ export function pendingManualQuestionsForAttempt(
   attempt: ExamAttemptRecord,
   answers: readonly ExamAnswerRecord[],
 ) {
-  return answers.flatMap((answer) => {
-    if (answer.result?.status !== 'pending_manual') return [];
-    const grading = attempt.gradingSnapshot.questions[answer.questionId];
-    const learner = questionNode(attempt.questionSet.learner, answer.questionId);
-    if (!grading) return [];
-    return [{
-      questionId: answer.questionId,
-      type: typeof learner?.type === 'string' ? learner.type : grading.type,
+  const graded = gradeAttempt(attempt, answers);
+  return graded.outstanding.map((questionId) => {
+    const row = graded.questions.get(questionId)!;
+    const learner = questionNode(attempt.questionSet.learner, questionId);
+    return {
+      questionId,
+      type: row.grading.type,
       ...(learner?.content !== undefined ? { content: structuredClone(learner.content) } : {}),
-      answer: structuredClone(answer.answer),
-      maxPoints: answer.result.maxPoints,
-      points: answer.manualPoints,
-      feedback: structuredClone(answer.manualFeedback),
-    }];
+      answer: structuredClone(row.answer),
+      maxPoints: row.result.maxPoints,
+      points: row.stored?.manualPoints ?? null,
+      feedback: structuredClone(row.stored?.manualFeedback ?? null),
+    };
   });
 }

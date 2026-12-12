@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useId, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/button';
@@ -27,7 +28,7 @@ export function LearningReports({actorId,scope,branches,initialFilters={},canGra
     const controller=new AbortController();setLoading(true);setError(false);setData(null);
     const query=new URLSearchParams({from:applied.from,to:applied.to,scope:scopeKey(scope),actorId,publication:applied.publication});
     if(applied.branchId)query.set('branchId',applied.branchId);if(applied.courseId)query.set('courseId',applied.courseId);
-    fetch(`/api/v1/studio/reports?${query}`,{signal:controller.signal}).then(async response=>{
+    staffFetch(`/api/v1/studio/reports?${query}`,{signal:controller.signal}).then(async response=>{
       const result=await response.json();if(!response.ok||!result.data)throw new Error('report_failed');
       if(!controller.signal.aborted){setData(result.data);if(!applied.courseId)setCourseOptions(result.data.courses);}
     }).catch(()=>{if(!controller.signal.aborted)setError(true)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});

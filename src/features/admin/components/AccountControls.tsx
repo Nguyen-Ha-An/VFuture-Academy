@@ -1,4 +1,5 @@
 'use client';
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect,useRef,useState,type FormEvent } from 'react';
 import { useLocale } from 'next-intl';
 import { CanvasButton as Button, CanvasTextInput } from '@/features/canvas/ui';
@@ -17,13 +18,13 @@ export function AccountControls({scope,actorId,userId,onChanged}:Props){
  const [state,setState]=useState<State|null>(null),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[confirm,setConfirm]=useState(false),[confirmation,setConfirmation]=useState('');
  const operation=useRef<string|null>(null),lock=useRef(false);
  const url=scopedUrl(`/api/v1/admin/accounts${userId?`/${encodeURIComponent(userId)}`:''}`,scope,{actorId});
- async function reload(){if(!userId)return;try{setState(await responseData<State>(await fetch(url,{cache:'no-store'})));}catch{setStatus(t.failure);}}
- useEffect(()=>{if(!userId)return;const controller=new AbortController();void fetch(url,{signal:controller.signal,cache:'no-store'}).then(responseData<State>).then(setState).catch(error=>{if(error.name!=='AbortError')setStatus(t.failure);});return()=>controller.abort();},[url,userId,t.failure]);
+ async function reload(){if(!userId)return;try{setState(await responseData<State>(await staffFetch(url,{cache:'no-store'})));}catch{setStatus(t.failure);}}
+ useEffect(()=>{if(!userId)return;const controller=new AbortController();void staffFetch(url,{signal:controller.signal,cache:'no-store'}).then(responseData<State>).then(setState).catch(error=>{if(error.name!=='AbortError')setStatus(t.failure);});return()=>controller.abort();},[url,userId,t.failure]);
  async function mutate(body:Record<string,unknown>){
   if(lock.current)return;lock.current=true;setBusy(true);setStatus('');
   const id=state?.operation?.id??operation.current??crypto.randomUUID();operation.current=id;
   try{
-   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,operationId:id})});
+   const response=await staffFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,operationId:id})});
    if(response.status>=400&&response.status<500)operation.current=null;
    await responseData(response);
    operation.current=null;setConfirm(false);setConfirmation('');setStatus(body.action==='create'||(!userId&&body.action==='retry')?t.created:t.saved);

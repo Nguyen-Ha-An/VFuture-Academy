@@ -139,8 +139,9 @@ const twoItemSnapshot = (updatedAt = '2026-09-02T00:00:00Z') => ({
   base_version_id: null, checklist: {}, updated_at: updatedAt,
 });
 
-const minimalResolver = (assets: string[] = []) => new InMemoryResolver({
+const minimalResolver = (assets: string[] = [], branches: string[] = []) => new InMemoryResolver({
   assets,
+  branches,
   opportunities: ['ai-build-sprint-01'],
 });
 
@@ -261,6 +262,15 @@ describe('studio draft services', () => {
       pathway: 'research-innovation',
       level: 'specialization',
     });
+  });
+
+  it('requires a central audience before the creation transaction', async () => {
+    const client = useClient(new SupabaseStub());
+    await expect(createCourse({
+      id: 'course', title: 'Course', languages: ['en'], defaultLanguage: 'en',
+      pathway: 'core-future-skills', level: 'foundation',
+    }, actor, undefined, { scope: { kind: 'central' }, branches: [] })).rejects.toMatchObject({ code: 'COURSE_AUDIENCE_REQUIRED' });
+    expect(client.rpcCalls).toEqual([]);
   });
 
   it('creates a one-character id without deriving an invalid slug', async () => {
@@ -818,6 +828,19 @@ describe('studio draft services', () => {
     await expect(importNewCourse(text, actor, { client, resolver: minimalResolver() })).resolves.toMatchObject({ draft: { id: 'draft-new' } });
     expect(client.rpcCalls[0]).toMatchObject({ name: 'studio_import_course', args: { course_id: 'minimal' } });
     expect(client.rpcCalls[0].args).not.toHaveProperty('base_version_id');
+  });
+
+  it('uses the owning school audience when importing a global course in school scope', async () => {
+    const savedDraft = { ...minimalSnapshot(), id: 'draft-new' };
+    const client = new SupabaseStub({}, { studio_import_course: [successful({ conflict: false, draft: savedDraft })] });
+    const text = JSON.stringify({ manifest: FIXTURES.minimal.manifest, items: FIXTURES.minimal.items });
+    await importNewCourse(text, actor, { client, resolver: minimalResolver([], ['school-a']) }, {
+      scope: { kind: 'branch', branchId: 'school-a' }, branches: [{ id: 'school-a' }],
+    });
+    expect(client.rpcCalls[0]).toMatchObject({
+      name: 'studio_import_course',
+      args: { owner_branch_id: 'school-a', manifest: { access: { scope: 'branches', branchIds: ['school-a'] } } },
+    });
   });
 
   it('imports bundle documents, delegates questions/assets, and rewrites asset URLs', async () => {

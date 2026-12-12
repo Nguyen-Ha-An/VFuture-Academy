@@ -10,6 +10,7 @@ import { assessWorkspace, type WorkspaceAssessment } from './assess';
 import { checkStandaloneRendererSupport } from './standalone-renderer';
 import { checkIds } from './semantic/ids';
 import { checkStructure } from './semantic/structure';
+import { checkAssignmentRubrics } from './semantic/assignment-rubrics';
 import { checkAnswers, checkQuestion } from './semantic/answers';
 import { checkReferences, collectAssetRefs, perOperationResolver, resolveOrReport, type ReferenceResolver } from './semantic/refs';
 import { checkQuizQuestions, checkWorkspaceQuizQuestions } from './semantic/quiz-questions';
@@ -137,6 +138,7 @@ export async function validateWorkspace(ws: CourseWorkspace, resolver: Reference
     ...assessment.diagnostics,
     ...checkStructure(parsed),
     ...checkAnswers(parsed),
+    ...checkAssignmentRubrics(parsed, !!opts.publish),
     ...(await checkReferences(parsed, references)),
     // Shares the one per-operation resolver above, so a quiz's bank references are
     // looked up once for both the reference pass and the question-type rule.

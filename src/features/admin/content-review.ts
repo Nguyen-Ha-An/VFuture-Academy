@@ -69,6 +69,9 @@ function databaseFailure(operation: string, error: { message?: string; code?: st
   if (message.includes('CMS_FOREIGN_ASSET')) {
     throw new ApiError(422, 'CMS_FOREIGN_ASSET', 'The draft references an asset owned by another school');
   }
+  if (message.includes('CMS_AUDIENCE_SCOPE_INVALID')) {
+    throw new ApiError(422, 'CMS_AUDIENCE_SCOPE_INVALID', 'School-owned content must use its own school as the audience');
+  }
   if (message.includes('CMS_DEPENDENCY_CHANGED')) {
     throw new ApiError(409, 'CMS_DEPENDENCY_CHANGED', 'A reviewed dependency has changed');
   }

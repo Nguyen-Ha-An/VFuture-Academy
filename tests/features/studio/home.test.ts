@@ -17,25 +17,27 @@ const render=async()=>renderToStaticMarkup(createElement(NextIntlClientProvider,
 beforeEach(()=>{vi.clearAllMocks();mocks.listContent.mockResolvedValue([]);mocks.listReviews.mockResolvedValue([]);});
 describe('Studio overview',()=>{
  it('never offers a grading or reporting destination from the content workspace',async()=>{
-  mocks.context.mockResolvedValue({permissions:['course.read','bank.edit']});
+  mocks.context.mockResolvedValue({permissions:['course.read','bank.edit'],scope:{kind:'central'}});
   const html=await render();
   expect(html).toContain('/studio/library');expect(html).not.toContain('/studio/bank');expect(html).not.toContain('Lối tắt');
   expect(html).not.toContain('/grading');expect(html).not.toContain('/admin');
  });
  it('offers no destination and reads nothing for a grading-only operator',async()=>{
-  mocks.context.mockResolvedValue({permissions:['submission.grade']});
+  mocks.context.mockResolvedValue({permissions:['submission.grade'],scope:{kind:'central'}});
   const html=await render();
   expect(html).not.toContain('/studio/courses');expect(html).not.toContain('/grading');
   expect(mocks.database).not.toHaveBeenCalled();
  });
- it('counts only pending reviews and shows localized recent content',async()=>{
+ it('shows permitted pending reviews with localized titles and direct links',async()=>{
   mocks.context.mockResolvedValue({permissions:['content.review','content.read'],actor:{userId:'reviewer'},scope:{kind:'central'}});
-  mocks.listReviews.mockResolvedValue([{status:'pending'},{status:'approved'},{status:'pending'}]);
+  mocks.listReviews.mockResolvedValue([{id:'review-1',content_type:'resource',content_id:'guide',status:'pending'},{id:'review-2',content_type:'course',content_id:'ai',status:'approved'}]);
   mocks.listContent.mockResolvedValue([{content_type:'resource',content_id:'guide',title:{vi:'Hướng dẫn'},studio_href:'/studio/resources/guide'}]);
-  const html=await render();expect(html).toContain('Đang chờ duyệt');
-  // KPI semantics moved from <p> to a <dl>: the "Đang chờ duyệt" term's <dd> holds the value 2.
-  expect(html).toMatch(/<dt[^>]*>(?:(?!<\/dt>).)*Đang chờ duyệt(?:(?!<\/dt>).)*<\/dt><dd[^>]*><span[^>]*>2<\/span>/);
-  expect(html).toContain('Hướng dẫn');expect(html).toContain('/studio/resources/guide');
+  const html=await render();
+  expect(html).toContain('Đang chờ duyệt');
+  expect(html).toContain('Hướng dẫn');
+  expect(html).toContain('/studio/reviews/review-1?');
+  expect(html).not.toContain('/studio/reviews/review-2');
+  expect(html).not.toContain('/studio/resources/guide');
  });
  it('preserves workspace authentication failures',async()=>{
   mocks.context.mockRejectedValue(new Error('redirect:/login'));await expect(StudioPage()).rejects.toThrow('redirect:/login');expect(mocks.database).not.toHaveBeenCalled();

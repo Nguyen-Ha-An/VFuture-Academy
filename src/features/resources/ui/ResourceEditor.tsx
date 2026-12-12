@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -155,7 +156,7 @@ export function ResourceEditor({
       setMessage(t("invalid"));
       return null;
     }
-    const response = await fetch(
+    const response = await staffFetch(
       `/api/v1/studio/resources/${encodeURIComponent(requestId)}/validate`,
       {
         method: "POST",
@@ -216,7 +217,7 @@ export function ResourceEditor({
       const document = ResourceDocumentSchema.parse(JSON.parse(source));
       const creating = persistedId === null;
       const saved = await contentSaveData<StudioResourceRecord>(
-        await fetch(
+        await staffFetch(
           creating
             ? "/api/v1/studio/resources"
             : `/api/v1/studio/resources/${encodeURIComponent(persistedId)}`,
@@ -244,7 +245,7 @@ export function ResourceEditor({
     reconcile: async (source, signal) => {
       const document = ResourceDocumentSchema.parse(JSON.parse(source));
       const stored = await contentSaveData<StudioResourceRecord>(
-        await fetch(
+        await staffFetch(
           `/api/v1/studio/resources/${encodeURIComponent(document.id)}`,
           { signal, cache: "no-store" },
         ),

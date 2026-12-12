@@ -1,9 +1,10 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { adminPageContext, adminWorkspacePageContext } from "@/features/admin/context";
-import { adminDashboard } from "@/features/admin/dashboard";
+import { managementRead } from "@/features/admin/management";
+import type { ManagedInvitation } from "@/features/admin/management-contracts";
+import { missingTeacherCourses } from "@/features/teaching/teacher-summaries";
 import { AdminOverviewView } from "@/features/admin/ui/AdminOverviewView";
-import { buildAdminOverviewView } from "@/features/admin/ui/overview/view-model";
 import { firstAdminDestination } from "@/lib/admin-navigation";
 import { routes } from "@/lib/routes";
 import { scopeKey } from "@/lib/admin-scope";
@@ -17,23 +18,23 @@ export default async function AdminPage() {
     if (destination && destination !== routes.admin.dashboard()) redirect(destination);
   }
   const context = await adminPageContext();
-  const [data, t, locale] = await Promise.all([
-    adminDashboard(context),
-    getTranslations("centralAdmin"),
-    getLocale(),
+  const [t, locale] = await Promise.all([getTranslations("centralAdmin"), getLocale()]);
+  const canInvite = context.permissions.includes("member.read") && context.permissions.includes("membership.manage");
+  const canAssign = context.permissions.includes("branch.read") && context.permissions.includes("teaching.assignment.manage");
+  const [invitations, courses] = await Promise.all([
+    canInvite ? managementRead<ManagedInvitation[]>(context, "pendingInvitations").then((rows) =>
+      rows.map(({ id, email, expiresAt, branchId }) => ({
+        id, email, expiresAt,
+        branchName: context.branches.find((branch) => branch.id === branchId)?.name ?? branchId,
+      })),
+    ).catch(() => null) : undefined,
+    canAssign ? missingTeacherCourses(context, locale === "en" ? "en" : "vi").catch(() => null) : undefined,
   ]);
-  // Keep the authorized scope visible when the phone's navigation drawer is closed.
   const activeScope = context.options.find((option) => scopeKey(option.scope) === scopeKey(context.scope));
-  const eyebrow = context.scope.kind === "central" ? t("central") : activeScope?.label ?? t("scope");
-  // Cross-workspace links (Studio reviews, grading queue) come from every authorized
-  // scope, never from the permissions the Administration workspace filtered down to.
-  return <AdminOverviewView {...buildAdminOverviewView({
-    data,
-    permissions: context.permissions,
-    entries: context.entries,
-    locale,
-    eyebrow,
-    title: t("overview"),
-    description: t("overviewDescription"),
-  })} />;
+  return <AdminOverviewView
+    title={t("overview")}
+    eyebrow={context.scope.kind === "central" ? t("central") : activeScope?.label ?? t("scope")}
+    invitations={invitations}
+    courses={courses}
+  />;
 }

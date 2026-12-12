@@ -13,12 +13,13 @@
     "openLearning": "Khu học tập",
     "skipToContent": "Bỏ qua để đến nội dung",
     "openAdmin": "Mở Quản trị",
-    "openGrading": "Mở Khảo thí & đánh giá",
-    "gradingNavigation": "Điều hướng Khảo thí & đánh giá",
+    "openGrading": "Mở Giảng dạy",
+    "gradingNavigation": "Điều hướng Giảng dạy",
     "workspaces": "Không gian làm việc",
     "workspaceStudio": "Studio",
-    "workspaceGrading": "Khảo thí & đánh giá",
-    "workspaceAdmin": "Quản trị"
+    "workspaceGrading": "Giảng dạy",
+    "workspaceAdmin": "Quản trị",
+    "more": "Thêm"
   },
   "locale": {
     "vi": "Tiếng Việt",
@@ -26,27 +27,27 @@
     "updateError": "Không thể lưu tuỳ chọn ngôn ngữ."
   },
   "gradingNav": {
-    "title": "Khảo thí & đánh giá",
-    "navigation": "Điều hướng Khảo thí & đánh giá",
-    "overview": "Khảo thí & đánh giá",
+    "title": "Giảng dạy",
+    "navigation": "Điều hướng Giảng dạy",
+    "overview": "Giảng dạy",
     "overviewDescription": "Tổ chức kỳ đánh giá, chấm bài và xem báo cáo học tập trong phạm vi được cấp quyền.",
     "openWorkspace": "Mở không gian",
     "assessments": "Đánh giá",
     "announcements": "Thông báo",
     "schedule": "Lịch học",
-    "queue": "Hàng đợi chấm điểm",
-    "reports": "Báo cáo học tập",
-    "home": "Tổng quan"
+    "queue": "Chấm bài",
+    "reports": "Báo cáo",
+    "home": "Trang chủ"
   },
   "studioNav": {
     "dashboard": "Bảng điều khiển",
     "courses": "Khoá học",
-    "library": "Thư viện nội dung",
+    "library": "Thư viện",
     "questionBank": "Ngân hàng câu hỏi",
     "assessments": "Đánh giá",
     "grading": "Chấm điểm",
-    "reviews": "Hàng đợi duyệt",
-    "mcp": "Thêm MCP",
+    "reviews": "Duyệt nội dung",
+    "mcp": "Tích hợp",
     "enrollmentMigration": "Phiên bản học viên",
     "media": "Tệp phương tiện",
     "submissions": "Bài nộp",
@@ -58,7 +59,7 @@
     "branches": "Chi nhánh",
     "analytics": "Phân tích",
     "audit": "Nhật ký kiểm toán",
-    "home": "Tổng quan"
+    "home": "Trang chủ"
   },
   "errors": {
     "title": "Đã xảy ra lỗi",
@@ -540,6 +541,16 @@
     },
     "courses": {
       "defaultTitleRequired": "Nhập tiêu đề bằng ngôn ngữ mặc định đã chọn.",
+      "ownerLabel": "Ai có thể chỉnh sửa?",
+      "audienceLabel": "Ai có thể học?",
+      "centralOwner": "Trung tâm",
+      "schoolOnly": "Chỉ học viên của {school}",
+      "chooseAudience": "Chọn đối tượng học",
+      "globalAudience": "Tất cả học viên Academy",
+      "globalAudienceHint": "Sau khi xuất bản, khóa học toàn hệ thống đủ điều kiện có thể xuất hiện trong danh mục công khai.",
+      "selectedSchools": "Các trường được chọn",
+      "selectedSchoolsHint": "Chọn tối đa 50 trường.",
+      "importAudienceHint": "Lấy từ tài liệu khóa học.",
       "eyebrow": "Studio",
       "title": "Khoá học",
       "description": "Tạo, kiểm tra và mở bản nháp hiện tại.",
@@ -2063,7 +2074,7 @@
     "conflict": "Bản nháp đã thay đổi",
     "conflictDescription": "Một người khác đã lưu bản nháp này. Xuất nội dung của bạn để giữ lại hoặc tải bản trên máy chủ.",
     "readOnly": "Chỉ xem. Đáp án và bài giải mẫu được ẩn cả ở đây lẫn trong tệp khóa học xuất ra.",
-    "more": "Thao tác khác",
+    "more": "Công cụ nâng cao",
     "contents": "Nội dung khóa học",
     "contentsDescription": "Chọn bài để chỉnh sửa hoặc xem trước.",
     "json": "JSON payload",
@@ -2121,15 +2132,15 @@
     "otherContent": "Nội dung khác",
     "learningOperations": "Vận hành học tập",
     "system": "Hệ thống",
-    "enrollmentMigration": "Phiên bản học viên",
-    "overview": "Tổng quan",
+    "enrollmentMigration": "Chuyển phiên bản",
+    "overview": "Trang chủ",
     "people": "Thành viên & điểm trường",
     "content": "Quản lý nội dung",
     "insights": "Báo cáo",
     "cms": "Thư viện nội dung",
     "reviews": "Hàng đợi duyệt",
-    "roles": "Vai trò & quyền",
-    "mcp": "Quyền truy cập MCP",
+    "roles": "Vai trò",
+    "mcp": "Tích hợp",
     "users": "Thành viên",
     "branches": "Điểm trường",
     "analytics": "Báo cáo học tập",
@@ -2220,7 +2231,7 @@
     "leaveAnyway": "Vẫn rời đi"
   },
   "centralAdmin": {
-    "scope": "Phạm vi quản lý",
+    "scope": "Trường",
     "central": "Trung tâm · Toàn hệ thống",
     "scopeError": "Quyền truy cập đã thay đổi hoặc chưa chọn được phạm vi. Vui lòng thử lại.",
     "sessionChecking": "Đang kiểm tra phiên đăng nhập…",
@@ -2296,7 +2307,8 @@
     "actor": "Người thực hiện",
     "target": "Đối tượng",
     "staff": "Nhân sự",
-    "enterSchool": "Mở không gian quản trị trường"
+    "enterSchool": "Mở không gian quản trị trường",
+    "manageTeachers": "Phân công giáo viên"
   },
   "memberAdmin": {
     "title": "Thành viên",

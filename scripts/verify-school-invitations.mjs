@@ -58,12 +58,15 @@ try {
   const pendingRows = () => db.query('select * from public.admin_invitations order by id').then(result => result.rows);
   const beforeUpgrade = await pendingRows();
   await db.exec(readFileSync(new URL('../supabase/migrations/20261120000100_secure_school_invitations.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261212000300_invitation_reissue.sql', import.meta.url), 'utf8'));
   assert.deepEqual(await pendingRows(), beforeUpgrade);
   assert.deepEqual(await schoolHistory(), history);
 
   for (const [signature, service] of [
     ['admin_management_read(uuid,text,text,text,jsonb)', true], ['admin_management_write(uuid,text,text,text,jsonb)', true],
     ['admin_accept_invitation(uuid,text)', true], ['admin_has_nonlegacy_school_delegation(uuid,text)', false],
+    ['admin_management_read_before_reissue(uuid,text,text,text,jsonb)', false],
+    ['admin_management_write_before_reissue(uuid,text,text,text,jsonb)', false],
     ['admin_management_read_before_school_invitations(uuid,text,text,text,jsonb)', false],
     ['admin_management_write_before_school_invitations(uuid,text,text,text,jsonb)', false],
   ]) {
@@ -120,6 +123,37 @@ try {
   await status('retained', 'active');
   await accept('retained', 'pending-teacher');
   assert.equal((await schoolHistory()).can_edit, true);
+  const reissue = (actor, school, invitationId, label) => write(actor, school, 'invitation.reissue',
+    { invitationId, tokenHash: digest(label), branchId: 'vinsmc', roleId: 'school_admin', email: email('central') });
+  const pending = () => rpc("select public.admin_management_read($1,'branch','ans','pendingInvitations') result", [users.manager]);
+  await assert.rejects(() => reissue('central', null, basic.id, 'already-accepted'), { code: '40001' });
+  const original = await invite('manager', 'newcomer', 'teacher', 'to-replace');
+  const originalRows = await pendingRows();
+  const originalEvents = await one("select count(*) from public.audit_log where target_id=$1", [original.id]);
+  await assert.rejects(() => reissue('central', 'vinsmc', original.id, 'wrong-scope'), { code: 'P0002' });
+  await denied(() => reissue('limited', null, original.id, 'limited-teacher'));
+  await assert.rejects(() => reissue('manager', 'ans', original.id, 'to-replace'), { code: '23505' });
+  assert.deepEqual(await pendingRows(), originalRows, 'failed replacement leaves the original unchanged');
+  assert.deepEqual(await one("select count(*) from public.audit_log where target_id=$1", [original.id]), originalEvents);
+  const replacement = await reissue('manager', 'ans', original.id, 'replaced');
+  assert.equal(replacement.roleId, 'teacher');
+  assert.equal(replacement.email, email('newcomer'));
+  assert.equal(replacement.branchId, 'ans');
+  assert.equal(replacement.status, 'pending');
+  assert.equal('tokenHash' in replacement, false);
+  assert.equal((await one("select after->>'replacementId' id from public.audit_log where target_id=$1 and action='invitation.reissue' and branch_id='ans'", [original.id])).id, replacement.id);
+  await assert.rejects(() => reissue('manager', 'ans', original.id, 'already-replaced'), { code: '40001' });
+  await assert.rejects(() => accept('newcomer', 'to-replace'), { code: 'P0002' });
+  await accept('newcomer', 'replaced');
+  const stale = await invite('manager', 'newcomer', custom.id, 'old-role');
+  await db.query('update public.role_definitions set version=version+1 where id=$1', [custom.id]);
+  await assert.rejects(() => reissue('manager', 'ans', stale.id, 'new-role'), { code: '40001' });
+  await invite('central', 'newcomer', 'teacher', 'other-scope', 'vinsmc');
+  for (let index = 0; index < 6; index++) await invite('manager', 'newcomer', 'teacher', 'queue-' + index);
+  const queue = await pending();
+  assert.equal(queue.length, 5);
+  assert.ok(queue.every(row => row.branchId === 'ans' && row.status === 'pending' && !('tokenHash' in row)));
+  await denied(() => rpc("select public.admin_management_read($1,'branch','ans','pendingInvitations') result", [users.newcomer]));
   console.log('School invitation delegation, outstanding grants, suspension, and RPC privileges passed in disposable PostgreSQL.');
 } finally {
   if (db) await db.close();

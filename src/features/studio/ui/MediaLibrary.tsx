@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -21,7 +22,7 @@ import {
 import type { MediaAsset, MediaUsage } from '@/features/media/library';
 import { mediaHref } from '@/features/media/urls';
 import { MediaDeleteButton } from '@/features/media/MediaDeleteButton';
-import { DataCard, DataToolbar, EmptyState, FileGrid, StatCard, StatGrid, type DataToolbarFilter, type FileGridItem, type FileKind } from '@/features/staff-ui/components';
+import { DataCard, DataToolbar, EmptyState, FileGrid, type DataToolbarFilter, type FileGridItem, type FileKind } from '@/features/staff-ui/components';
 import { StaffPageHeader } from '@/features/workspace/ui/StaffPageHeader';
 import { cn } from '@/lib/ui-cn';
 import { useUnsavedChanges } from './useUnsavedChanges';
@@ -98,7 +99,7 @@ function AltEditor({ asset, onSaved, recoveryKey, registerEditor, onDirtyChange 
     persist: async (snapshot, signal) => {
       const alt = JSON.parse(snapshot) as MediaAsset['alt'];
       if (!revision.current) throw new Error('Media revision is not loaded');
-      const saved = await contentSaveData<{ alt?: MediaAsset['alt']; revisionKey: string }>(await fetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ alt, expectedRevision: revision.current }), signal }));
+      const saved = await contentSaveData<{ alt?: MediaAsset['alt']; revisionKey: string }>(await staffFetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ alt, expectedRevision: revision.current }), signal }));
       const persisted = (saved.alt as MediaAsset['alt'] | undefined) ?? alt;
       onSaved(persisted);
       if (typeof saved.revisionKey !== 'string' || !saved.revisionKey) throw new Error('Missing media save revision');
@@ -106,7 +107,7 @@ function AltEditor({ asset, onSaved, recoveryKey, registerEditor, onDirtyChange 
       return { revision: saved.revisionKey, savedAt: new Date().toISOString() };
     },
     reconcile: async (snapshot, signal) => {
-      const current = await contentSaveData<{ alt?: MediaAsset['alt']; revisionKey: string }>(await fetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { signal, cache: 'no-store' }));
+      const current = await contentSaveData<{ alt?: MediaAsset['alt']; revisionKey: string }>(await staffFetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { signal, cache: 'no-store' }));
       if (!sameContent(current.alt, JSON.parse(snapshot)) || !current.revisionKey) return null;
       revision.current = current.revisionKey;
       return { revision: current.revisionKey, savedAt: new Date().toISOString() };
@@ -132,7 +133,7 @@ function AltEditor({ asset, onSaved, recoveryKey, registerEditor, onDirtyChange 
   useEffect(() => {
     const controller = new AbortController();
     setLoadError(null);
-    void fetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]), cache: 'no-store' })
+    void staffFetch(`/api/v1/studio/media/${encodeURIComponent(asset.id)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]), cache: 'no-store' })
       .then(response => contentSaveData<{alt: MediaAsset['alt']; revisionKey: string}>(response))
       .then(detail => {
         if (controller.signal.aborted) return;
@@ -185,9 +186,10 @@ function AssetPreview({ asset, locale }: { asset: MediaAssetWithUsages; locale: 
  * tiles, and one details Sheet that holds the preview, usages, alt-text editor and review
  * workflow of the asset being inspected. Only the open asset loads its draft and workflow.
  */
-export function MediaLibrary({ initialAssets, recoveryKeyPrefix, header, deletionEnabled = false }: {
+export function MediaLibrary({ initialAssets, initialAssetId, recoveryKeyPrefix, header, deletionEnabled = false }: {
   deletionEnabled?: boolean;
   initialAssets: MediaAssetWithUsages[];
+  initialAssetId?: string;
   recoveryKeyPrefix?: string;
   /** When given, the library renders the page header with "Choose files" as its one primary action. */
   header?: { eyebrow?: string; title: string; description?: string };
@@ -205,7 +207,7 @@ export function MediaLibrary({ initialAssets, recoveryKeyPrefix, header, deletio
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [sheetMessage, setSheetMessage] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialAssetId ?? null);
   const [values, setValues] = useState<Record<string, string | undefined>>({ view: 'grid' });
   const editors = useRef(new Map<string, AltNavigationHandle>());
   const [altDirty, setAltDirty] = useState(false);
@@ -291,7 +293,7 @@ export function MediaLibrary({ initialAssets, recoveryKeyPrefix, header, deletio
     try {
       const form = new FormData();
       form.set('file', task.file);
-      const response = await fetch('/api/v1/studio/media', { method: 'POST', body: form });
+      const response = await staffFetch('/api/v1/studio/media', { method: 'POST', body: form });
       const body = await response.json() as { data?: { id?: string; mime?: string; sizeBytes?: number; width?: number | null; height?: number | null }; error?: { message?: string } };
       if (!response.ok || !body.data?.id || !body.data.mime || typeof body.data.sizeBytes !== 'number') {
         throw new Error(body.error?.message ?? t('uploadError'));
@@ -400,22 +402,11 @@ export function MediaLibrary({ initialAssets, recoveryKeyPrefix, header, deletio
     onDragLeave: () => setDragging(false),
     onDrop: (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); if (!uploading) void uploadFiles([...event.dataTransfer.files]); },
   };
-  const missingAltCount = assets.filter((asset) => missingAltText(asset)).length;
-  const storageBytes = assets.reduce((sum, asset) => sum + asset.sizeBytes, 0);
-
   return (
     <div className="flex flex-col gap-6">
       {header ? (
         <>
           <StaffPageHeader eyebrow={header.eyebrow} title={header.title} description={header.description} actions={chooseButton} />
-          {/* Every asset is loaded, so these are honest snapshot counts. */}
-          {assets.length ? (
-            <StatGrid aria-label={content('stats.label')}>
-              <StatCard label={content('stats.total')} value={assets.length} />
-              <StatCard label={content('stats.storage')} value={sizeLabel(storageBytes)} />
-              <StatCard label={content('stats.missingAlt')} value={missingAltCount} />
-            </StatGrid>
-          ) : null}
           {/* A compact drop strip; the header button is the primary way to upload. */}
           <div
             aria-disabled={uploading}

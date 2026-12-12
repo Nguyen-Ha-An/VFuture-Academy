@@ -10,10 +10,8 @@ import {
   MonitorIcon,
   MoonIcon,
   PenLineIcon,
-  PlusIcon,
   ShieldCheckIcon,
   SunIcon,
-  UserPlusIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -27,7 +25,6 @@ import {
 import type { WorkspaceTheme } from "@/features/workspace-ui/theme";
 import { requestNavigation } from "@/lib/navigation-guard";
 import type { Permission } from "@/lib/permissions";
-import { routes } from "@/lib/routes";
 import type { WorkspaceEntries } from "@/lib/workspace-navigation";
 import { STAFF_WORKSPACES, type StaffWorkspace } from "@/lib/workspaces";
 import { useStaffNavigation } from "../navigation";
@@ -46,17 +43,6 @@ export type StaffCommandDialogProps = {
 const WORKSPACE_LABEL = { studio: "workspaceStudio", grading: "workspaceGrading", admin: "workspaceAdmin" } as const satisfies Record<StaffWorkspace, string>;
 /** Authorized workspace shortcuts remain in command search as well as global navigation. */
 const WORKSPACE_ICON = { studio: PenLineIcon, grading: ClipboardCheckIcon, admin: ShieldCheckIcon } as const satisfies Record<StaffWorkspace, LucideIcon>;
-
-type QuickAction = { key: "newCourse" | "inviteMember" | "gradeNext"; href: string; icon: LucideIcon; permissions: readonly Permission[] };
-
-/** Only actions that exist as routes today; each needs one of its permissions in the active workspace. */
-const QUICK_ACTIONS: readonly QuickAction[] = [
-  // The courses page carries the existing "New course" dialog.
-  { key: "newCourse", href: routes.studio.courses(), icon: PlusIcon, permissions: ["content.create", "course.create"] },
-  // `invite=1` is wired to the members page in a later PR; until then it lands on the directory.
-  { key: "inviteMember", href: routes.admin.users({ invite: 1 }), icon: UserPlusIcon, permissions: ["membership.manage"] },
-  { key: "gradeNext", href: routes.grading.queue(), icon: ClipboardCheckIcon, permissions: ["submission.grade"] },
-];
 
 /** Same order as `workspaceThemes`, which the top-bar and user-menu theme radios iterate. */
 const THEMES = [
@@ -114,7 +100,6 @@ export function StaffCommandDialog({ open, onOpenChange, workspace, permissions,
     return href ? [{ workspace: candidate, href }] : [];
   });
   const workspaceItems = enterable.length >= 2 ? enterable : [];
-  const actions = QUICK_ACTIONS.filter((action) => action.permissions.some((permission) => permissions.includes(permission)));
 
   function go(href: string) {
     pendingRoute.current = href === pathname ? null : { href, from: window.location.pathname + window.location.search };
@@ -185,18 +170,6 @@ export function StaffCommandDialog({ open, onOpenChange, workspace, permissions,
                   </PaletteItem>
                 );
               })}
-            </CommandGroup>
-          </>
-        ) : null}
-        {actions.length ? (
-          <>
-            <CommandGroup heading={t("groups.actions")}>
-              {actions.map((action) => (
-                <PaletteItem key={action.key} value={`action:${action.key}`} keywords={[t(`actions.${action.key}`), keywords(action.key)]} onSelect={() => void go(action.href)}>
-                  <action.icon aria-hidden="true" />
-                  <span className="truncate">{t(`actions.${action.key}`)}</span>
-                </PaletteItem>
-              ))}
             </CommandGroup>
           </>
         ) : null}

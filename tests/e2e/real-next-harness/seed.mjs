@@ -17,7 +17,7 @@ export async function seedRoutingDatabase(db,{repository,runtime,production=fals
   const bundle=join(runtime,'compiled-seed.mjs');
   await build({entryPoints:[join(repository,'tests/e2e/real-next-harness/compile-seed.ts')],outfile:bundle,bundle:true,platform:'node',format:'esm',packages:'external',absWorkingDir:repository,logLevel:'silent'});
   const {compileRoutingSeed}=await import(pathToFileURL(bundle).href);
-  const seed=await compileRoutingSeed();
+  const seed=await compileRoutingSeed(process.argv.includes('--staff'));
   const ids={owner:'10000000-0000-4000-8000-000000000001',learner:'10000000-0000-4000-8000-000000000002',other:'10000000-0000-4000-8000-000000000003',suspended:'10000000-0000-4000-8000-000000000004'};
   const versionId='20000000-0000-4000-8000-000000000001';
   const branch='routing-fixture';
@@ -31,6 +31,10 @@ export async function seedRoutingDatabase(db,{repository,runtime,production=fals
       await db.query('insert into public.role_assignments(user_id,role_definition_id,branch_id) values($1,$2,$3)',[id,name==='owner'?'central_admin':'member',name==='owner'?null:branch]);
     }
     const compiled=seed.compiled;
+    // Direct fixture publication must also populate the skill catalog.
+    for (const skill of compiled.skills) {
+      await db.query("insert into public.skills(id,name,category) values ($1,$2,'other') on conflict do nothing", [skill.id, JSON.stringify(skill.name)]);
+    }
     const summary={courseId:compiled.courseId,checksum:compiled.checksum,meta:compiled.meta,outline:compiled.outline,languages:compiled.languages,defaultLanguage:compiled.defaultLanguage};
     await db.query("insert into public.courses(id,slug,owner_id,status) values($1,$1,$2,'published')",[compiled.courseId,ids.owner]);
     await db.query('insert into public.course_versions(id,course_id,version,manifest,checksum,summary,published_by) values($1,$2,1,$3,$4,$5,$6)',[versionId,compiled.courseId,seed.workspace.manifest,compiled.checksum,summary,ids.owner]);

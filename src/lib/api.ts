@@ -76,6 +76,10 @@ export function withHandler(handler: Handler) {
           throw new ApiError(403, 'FORBIDDEN', 'Cross-origin request denied');
         }
       }
+      if (request.headers.has('x-vfuture-staff-workspace')) {
+        const { assertStaffPreconditions } = await import('@/features/workspace/staff-preconditions');
+        await assertStaffPreconditions(request);
+      }
       const result = await handler(request, context);
       return result instanceof Response ? result : ok(result);
     } catch (error) {

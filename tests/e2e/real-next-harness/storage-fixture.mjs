@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const repository=resolve(fileURLToPath(new URL('../../../',import.meta.url)));
 const privateRoot=join(repository,'build/azure-core/private');
-const buckets=new Map([['submissions',50*1024*1024],['media',50*1024*1024],['notebooks',10*1024*1024]]);
+const buckets=new Map([['submissions',50*1024*1024],['media',50*1024*1024],['notebooks',10*1024*1024],['certificates',10*1024*1024]]);
 const TOTAL_LIMIT=100*1024*1024;
 const hash=value=>createHash('sha256').update(value).digest('hex');
 

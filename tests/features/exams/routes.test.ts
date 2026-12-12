@@ -20,6 +20,8 @@ import {
 const mocks = vi.hoisted(() => ({
   requireApiUser: vi.fn(),
   requirePermission: vi.fn(),
+  getActor: vi.fn(),
+  hasGlobalPermission: vi.fn(),
   learnerExamActor: vi.fn(),
   studioExamActor: vi.fn(),
   createServerExamService: vi.fn(),
@@ -30,7 +32,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ supabaseService: mocks.supabaseService }));
 vi.mock('@/lib/auth', () => ({ requireApiUser: mocks.requireApiUser }));
-vi.mock('@/lib/permissions', () => ({ requirePermission: mocks.requirePermission }));
+vi.mock('@/lib/permissions', () => ({
+  requirePermission: mocks.requirePermission,
+  getActor: mocks.getActor,
+  hasGlobalPermission: mocks.hasGlobalPermission,
+}));
 vi.mock('@/features/exams/server', () => ({
   learnerExamActor: mocks.learnerExamActor,
   studioExamActor: mocks.studioExamActor,
@@ -473,7 +479,7 @@ describe('studio exam route permissions', () => {
       ['exam.release', { branchId: uuid.branch }],
       ['submission.grade', { branchId: uuid.branch }],
     ]);
-    expect(mocks.listStudioExamAttempts).toHaveBeenCalledWith(grader, 'exam-all', uuid.branch, uuid.version);
+    expect(mocks.listStudioExamAttempts).toHaveBeenCalledWith(grader, 'exam-all', uuid.branch, uuid.version, { page: 1, status: 'all' });
   });
 
   it('still requires branch-scoped exam.release to release attempts', async () => {
@@ -503,6 +509,23 @@ describe('studio exam route permissions', () => {
     expect(mocks.studioExamActor).toHaveBeenCalledWith(permissionActor, uuid.branch, 'submission.grade');
   });
 
+  it('allows unknown-school grades only with both global operation and teaching authority', async () => {
+    const actor = { userId: instructor.id, roles: [] };
+    mocks.getActor.mockResolvedValue(actor);
+    const request = () => manualGrade(new Request('http://localhost/api/v1/studio/exams/attempts/unknown/manual-grade', {
+      method: 'POST', body: JSON.stringify({ branchId: null, questionId: 's1/x1/essay', points: 1, feedback: 'Checked' }),
+    }), { params: Promise.resolve({ id: uuid.attempt }) });
+    for (const only of ['submission.grade', 'teaching.scope.all']) {
+      mocks.hasGlobalPermission.mockImplementation((_, permission) => permission === only);
+      expect((await request()).status).toBe(403);
+    }
+    expect(mocks.createServerExamService).not.toHaveBeenCalled();
+    mocks.hasGlobalPermission.mockReturnValue(true);
+    mocks.createServerExamService.mockReturnValue({ manualGrade: vi.fn().mockResolvedValue({ attemptId: uuid.attempt }) });
+    expect((await request()).status).toBe(200);
+    expect(mocks.studioExamActor).toHaveBeenCalledWith(actor, null, 'submission.grade');
+  });
+
   it('maps a manual grade above the question maximum to a client error', async () => {
     mocks.requirePermission.mockResolvedValueOnce({ userId: instructor.id, roles: [{ role: 'admin', branchId: null }] });
     mocks.createServerExamService.mockReturnValue({
@@ -529,7 +552,7 @@ describe('studio exam route permissions', () => {
     mocks.listStudioExamAttempts.mockResolvedValueOnce(result);
 
     const response = await listAttempts(new Request(
-      `http://localhost/api/v1/studio/exams/exam-all/attempts?branchId=${uuid.branch}&courseVersionId=${uuid.version}`,
+      `http://localhost/api/v1/studio/exams/exam-all/attempts?branchId=${uuid.branch}&courseVersionId=${uuid.version}&page=3&status=released`,
     ), { params: Promise.resolve({ itemId: 'exam-all' }) });
 
     expect(response.status).toBe(200);
@@ -539,6 +562,7 @@ describe('studio exam route permissions', () => {
       'exam-all',
       uuid.branch,
       uuid.version,
+      { page: 3, status: 'released' },
     );
   });
 });

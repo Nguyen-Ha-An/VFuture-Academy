@@ -1,3 +1,4 @@
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import type { NotebookAssignment } from "./contracts";
 import type { NotebookLocator } from "./upload-contract";
 import type { AssignmentSessionResult } from "@/features/submissions/contracts";
@@ -36,7 +37,7 @@ export async function notebookJson<T>(
   url: string,
   init?: RequestInit,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await staffFetch(url, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
@@ -109,7 +110,7 @@ export async function uploadNotebookFile(
       }),
     },
   );
-  const uploaded = await fetch(ticket.url, {
+  const uploaded = await staffFetch(ticket.url, {
     method: "PUT",
     headers: { "Content-Type": ticket.mime },
     body: file,

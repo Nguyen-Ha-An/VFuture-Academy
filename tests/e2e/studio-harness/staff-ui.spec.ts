@@ -54,8 +54,8 @@ test.describe('on macOS', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(withQuery('/studio/courses', { theme: 'light' }));
     const search = page.locator('[data-slot="sidebar-inset"] > header').getByRole('button', { name: shellStrings.vi.search, exact: true });
-    await expect(search).toContainText('⌘');
-    await expect(search).not.toContainText('Ctrl');
+    await expect(search).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
+    await expect(search).toHaveAttribute('title', /⌘K/);
     await shot(page, info, 'studio-courses-1440-light-mac');
   });
 });

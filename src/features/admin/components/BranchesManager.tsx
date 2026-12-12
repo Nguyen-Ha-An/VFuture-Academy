@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import "@/features/admin/ui/admin.css";
 import { useState, type FormEvent } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
@@ -10,6 +11,7 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHe
 import type { Branch } from '@/features/admin/branches';
 import { DataCard, EmptyState, RowActions, StatCard, StatGrid, type RowAction } from '@/features/staff-ui/components';
 import { StaffPageHeader } from '@/features/workspace/ui/StaffPageHeader';
+import { StaffQuickStartLink } from '@/features/workspace/ui/StaffQuickStartLink';
 import { routes } from '@/lib/routes';
 import { scopedUrl } from './member-admin-ui';
 import type { AdminScope } from '@/lib/admin-scope';
@@ -45,6 +47,7 @@ export type BranchesManagerProps = {
   reports?: Record<string, SchoolReportCells> | 'unavailable';
   /** Central branch.manage: shows "New school" and the per-row Edit action. */
   canManage?: boolean;
+  teacherManagementSchoolIds?: string[];
   showHeading?: boolean;
 };
 
@@ -54,7 +57,7 @@ type EditorState = { mode: 'create' } | { mode: 'edit'; branch: Branch };
  * /admin/branches: KPI row, one schools table and one Sheet shared by "New school" and Edit.
  * Props are plain data so the admin harness can render it with fixtures.
  */
-export function BranchesManager({ initialBranches, scope, actorId, reports, canManage = false, showHeading = true }: BranchesManagerProps) {
+export function BranchesManager({ initialBranches, scope, actorId, reports, canManage = false, teacherManagementSchoolIds = [], showHeading = true }: BranchesManagerProps) {
   const t = useTranslations('studio.admin');
   const tc = useTranslations('centralAdmin');
   const to = useTranslations('staffUi.admin.org.schools');
@@ -85,7 +88,7 @@ export function BranchesManager({ initialBranches, scope, actorId, reports, canM
     setStatus(t('saving'));
     try {
       if (editor.mode === 'create') {
-        const branch = await responseData<Branch>(await fetch(scopedUrl('/api/v1/studio/branches', scope, { actorId }), {
+        const branch = await responseData<Branch>(await staffFetch(scopedUrl('/api/v1/studio/branches', scope, { actorId }), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: values.get('id'), name, city }),
@@ -94,7 +97,7 @@ export function BranchesManager({ initialBranches, scope, actorId, reports, canM
           .sort((left, right) => left.name.localeCompare(right.name)));
       } else {
         const id = editor.branch.id;
-        const branch = await responseData<Branch>(await fetch(scopedUrl(`/api/v1/studio/branches/${encodeURIComponent(id)}`, scope, { actorId }), {
+        const branch = await responseData<Branch>(await staffFetch(scopedUrl(`/api/v1/studio/branches/${encodeURIComponent(id)}`, scope, { actorId }), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name, city }),
@@ -136,7 +139,7 @@ export function BranchesManager({ initialBranches, scope, actorId, reports, canM
 
   return (
     <div className="canvas-page canvas-admin space-y-6">
-      {showHeading ? <StaffPageHeader title={tc('schools')} description={to('description')} actions={newSchool} /> : null}
+      {showHeading ? <StaffPageHeader title={tc('schools')} description={to('description')} actions={<div className="flex flex-wrap items-center gap-2"><StaffQuickStartLink />{newSchool}</div>} /> : null}
 
       <StatGrid>
         <StatCard label={to('stats.schools')} value={branches.length} />
@@ -169,6 +172,11 @@ export function BranchesManager({ initialBranches, scope, actorId, reports, canM
               { key: 'school', label: to('columns.school'), render: (branch) => <>
                 <CanvasLink href={routes.admin.branch(branch.id)}>{branch.name}</CanvasLink>
                 <span className="block text-xs font-normal text-muted-foreground tabular-nums">{branch.id}</span>
+                {teacherManagementSchoolIds.includes(branch.id) ? (
+                  <span className="mt-1 block text-sm font-normal">
+                    <CanvasLink href={routes.admin.branch(branch.id, { tab: 'courses' })}>{tc('manageTeachers')}</CanvasLink>
+                  </span>
+                ) : null}
               </> },
               { key: 'city', label: to('columns.city'), render: (branch) => branch.city ?? '—' },
               ...(showReports ? [

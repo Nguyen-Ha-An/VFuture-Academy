@@ -12,7 +12,7 @@ test('redesigned editor keeps workspace switching available and the editor in th
   });
   await page.goto('/studio/courses/minimal?redesigned=1');
   await expect(page.getByRole('navigation', { name: 'Không gian làm việc' }).first()).toBeVisible();
-  await expect(page.locator('header').first().getByRole('link', { name: 'Khảo thí & đánh giá', exact: true })).toBeVisible();
+  await expect(page.locator('header').first().getByRole('link', { name: 'Giảng dạy', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.locator('#studio-preview h3')).toBeVisible();
   expect(await page.locator('#studio-main').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight + 1)).toBe(true);
@@ -24,7 +24,7 @@ test('redesigned grading has readable identity and a responsive mobile drawer', 
   await page.goto('/grading/assignments/submission-1?redesigned=1');
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('link', { name: 'Administration', exact: true })).toBeVisible();
+  await expect(drawer.getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

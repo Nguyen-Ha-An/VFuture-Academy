@@ -48,7 +48,8 @@ vi.mock('next/headers', () => ({
 }));
 
 import { buildStaffIdentity, staffIdentity, staffInitials } from '@/features/staff-ui/identity.server';
-import { parseSidebarOpen, readStaffChrome } from '@/features/staff-ui/chrome.server';
+import { ADMIN_SCOPE_COOKIE } from '@/lib/admin-scope';
+import { readStaffChrome } from '@/features/staff-ui/chrome.server';
 
 afterEach(() => {
   state.user = null;
@@ -123,23 +124,27 @@ describe('staffIdentity', () => {
 });
 
 describe('readStaffChrome', () => {
-  it('defaults to the system theme and an open sidebar without cookies', async () => {
+  it('defaults to the system theme without cookies', async () => {
     state.user = { id: 'u1', email: 'anh@vfuture.edu.vn' };
     const chrome = await readStaffChrome();
     expect(chrome.theme).toBe('system');
-    expect(chrome.sidebarOpen).toBe(true);
+    expect(chrome.savedScope).toBe('');
     expect(chrome.identity.email).toBe('anh@vfuture.edu.vn');
   });
 
-  it('reads vf-theme and collapses only for sidebar_state=false', async () => {
+  it('keeps the saved school preference separate from the active scope', async () => {
+    state.cookies.set(ADMIN_SCOPE_COOKIE, 'branch:school-a');
+    expect((await readStaffChrome()).savedScope).toBe('branch:school-a');
+    state.cookies.set(ADMIN_SCOPE_COOKIE, 'invalid');
+    expect((await readStaffChrome()).savedScope).toBe('');
+  });
+
+  it('reads vf-theme and ignores retired sidebar preferences', async () => {
     state.cookies.set('vf-theme', 'dark');
     state.cookies.set('sidebar_state', 'false');
-    await expect(readStaffChrome()).resolves.toMatchObject({ theme: 'dark', sidebarOpen: false });
+    await expect(readStaffChrome()).resolves.toMatchObject({ theme: 'dark' });
     state.cookies.set('vf-theme', 'neon');
     state.cookies.set('sidebar_state', 'true');
-    await expect(readStaffChrome()).resolves.toMatchObject({ theme: 'system', sidebarOpen: true });
-    expect(parseSidebarOpen(undefined)).toBe(true);
-    expect(parseSidebarOpen('garbage')).toBe(true);
-    expect(parseSidebarOpen('false')).toBe(false);
+    await expect(readStaffChrome()).resolves.toMatchObject({ theme: 'system' });
   });
 });

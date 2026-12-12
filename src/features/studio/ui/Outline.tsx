@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, FileJson2, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, BookOpen, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
@@ -193,13 +193,14 @@ export function Outline({
   return (
     <nav aria-label={t("outline.label")} className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border p-3">
+        <h2 className="mb-2 px-2 text-sm font-semibold">{t("outline.label")}</h2>
         <button
           type="button"
           aria-pressed={selectedRef.kind === "course"}
           onClick={() => onSelect(COURSE_REF)}
           className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:bg-accent"
         >
-          <FileJson2 aria-hidden="true" className="size-4 text-primary" />
+          <BookOpen aria-hidden="true" className="size-4 text-primary" />
           {t("outline.manifest")}
         </button>
       </div>

@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/analytics', () => ({ track: vi.fn(async () => undefined) }));
-import type { CompiledItem } from '@/content-engine/compile';
+import { pendingManualQuestionsForAttempt } from '@/features/exams/studio';
+import type { CompiledItem, GradingQuestion } from '@/content-engine/compile';
 import { InMemoryExamRepo } from '@/features/exams/memory-repo';
 import { createExamService } from '@/features/exams/service';
 import type { ExamActor, ExamAttemptRecord, ExamRepo } from '@/features/exams/types';
@@ -322,6 +323,52 @@ describe('explicit grading completion', () => {
     expect((await storage.getAttempt(attempt.id))?.status).toBe('pending_manual');
   });
 
+  it('scores only the eligible leaves of a mixed group and keeps draft feedback private', async () => {
+    const copy = structuredClone(allTypesExam);
+    const root = 's1/x1';
+    function child(name: string, type: GradingQuestion['type'], extra: Partial<GradingQuestion> = {}): GradingQuestion {
+      return { id: `${root}/${name}`, type, parentId: root, points: 1, selfAssessment: false, settings: {}, interactionType: 'text', ...extra };
+    }
+    const children = [
+      child('essay', 'essay', { rubricMax: 4 }), child('code', 'code_answer'), child('upload', 'upload_answer'),
+      child('deferred', 'short_answer', { matchMode: 'regex', correctAnswer: ['(?=foo)'] }),
+      child('blank', 'essay'), child('self', 'essay', { selfAssessment: true }),
+      child('auto', 'short_answer', { correctAnswer: ['yes'] }),
+    ];
+    copy.grading.questions[root] = { ...copy.grading.questions[root], type: 'question_group', children };
+    for (const entry of children) copy.grading.questions[entry.id] = entry;
+    const item = withExamSettings(copy, { review: { ...SEALED } });
+    const { storage, service } = harness(item);
+    const { attemptId } = await service.start(learner, 'course-1', item.id);
+    await service.save(learner, attemptId, { [root]: {
+      essay: 'Reasoning', [`${root}/code`]: { language: 'python', code: 'print(1)' },
+      upload: { links: [{ url: 'https://example.org/evidence' }] }, deferred: 'foo',
+      blank: '   ', self: 'Reflection', auto: 'yes',
+    } });
+    await service.submit(learner, attemptId);
+    const attempt = (await storage.getAttempt(attemptId))!;
+    const pending = async () => pendingManualQuestionsForAttempt(attempt, await storage.listAnswers(attemptId));
+    expect((await pending()).map(q => [q.questionId, q.maxPoints])).toEqual([
+      ['s1/x1/essay', 4], ['s1/x1/code', 1], ['s1/x1/upload', 1], ['s1/x1/deferred', 1],
+    ]);
+    for (const id of [root, ...children.slice(4).map(q => q.id)]) {
+      await expect(service.manualGrade(instructor, attemptId, id, 0, null)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    await expect(service.manualGrade(instructor, attemptId, children[0].id, 5, null)).rejects.toThrow(RangeError);
+    for (const [index, points] of [3, 1, 0, 1].entries()) {
+      await service.manualGrade(instructor, attemptId, children[index].id, points, { en: `Feedback ${index}` });
+      expect(await pending()).toHaveLength(3 - index);
+    }
+    expect(await service.review(learner, attemptId)).not.toHaveProperty('manualFeedback');
+    const completed = await service.completeGrading(instructor, attemptId);
+    expect(completed.attempt).toMatchObject({ status: 'graded', points: 6, releasedAt: null });
+    const review = await service.review(learner, attemptId);
+    expect(review.manualFeedback).toEqual(Object.fromEntries(children.slice(0, 4).map((q, i) => [q.id, `Feedback ${i}`])));
+    expect(review.revealed.correctAnswers).toBeUndefined();
+    expect((await storage.listAnswers(attemptId)).find(row => row.questionId === root)?.result)
+      .toMatchObject({ points: 6, maxPoints: 9, status: 'partial' });
+  });
+
   it('recalculates a nested question group from its manually scored child', async () => {
     const copy = structuredClone(allTypesExam);
     const auto = { ...structuredClone(copy.grading.questions['s1/x1']), id: 's1/x1/auto', parentId: 's1/x1' };
@@ -348,9 +395,21 @@ describe('explicit grading completion', () => {
     });
     await h.service.submit(learner, attempt.id);
 
+    await expect(h.service.manualGrade(instructor, attempt.id, 's1/x1', 6, null))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(h.service.completeGrading(instructor, attempt.id)).rejects.toMatchObject({
+      code: 'MANUAL_GRADING_INCOMPLETE', details: { outstanding: ['s1/x1/essay'] },
+    });
+
     // Only the group child is scored; completion must aggregate the whole group.
     await h.service.manualGrade(instructor, attempt.id, 's1/x1/essay', 3, { en: 'Specific.' });
+    const draft = await h.service.review(learner, attempt.id);
+    expect(draft).not.toHaveProperty('manualFeedback');
+    expect(draft).not.toHaveProperty('score');
     const { attempt: completed } = await h.service.completeGrading(instructor, attempt.id);
+    await expect(h.service.review(learner, attempt.id)).resolves.toMatchObject({
+      manualFeedback: { 's1/x1/essay': 'Specific.' }, released: false,
+    });
 
     expect(completed).toMatchObject({ status: 'graded', points: 5, maxPoints: 10, percent: 50 });
     expect(completed.resultAvailableAt).toEqual(new Date(AT));

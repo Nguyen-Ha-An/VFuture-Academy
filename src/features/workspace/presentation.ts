@@ -28,13 +28,3 @@ export function uiV2Enabled(surface: BenchSurface, env: Env = processEnv()): boo
   if (surface === 'studio' || surface === 'grading' || surface === 'admin') return true;
   return listed(env.UI_V2_SURFACES, surface);
 }
-
-/**
- * Staff pages and shell now render Catmin together. The legacy branches remain
- * temporarily for source-level cleanup, but no environment setting selects them.
- */
-export type StaffShellVariant = 'catmin' | 'redesigned' | 'classic';
-
-export function staffShellVariant(_workspace: StaffWorkspace, _env: Env = processEnv()): StaffShellVariant {
-  return 'catmin';
-}

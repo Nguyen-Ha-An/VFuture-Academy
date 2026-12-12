@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { COURSE_REF, refKey, type DocumentRef } from '@/content-engine/diagnostics';
@@ -119,7 +120,7 @@ export function useWorkspaceDraft(initialDraft: WorkspaceDraft, readOnly: boolea
   }, [changeStatus, readOnly, update]);
 
   const performSave = useCallback(async (automatic: boolean): Promise<boolean> => {
-    const fetcher = callbacks.current.fetcher ?? fetch;
+    const fetcher = callbacks.current.fetcher ?? staffFetch;
     if (readOnly) return false;
     if (pending.current) {
       return pendingPromise.current ?? false;
@@ -213,7 +214,7 @@ export function useWorkspaceDraft(initialDraft: WorkspaceDraft, readOnly: boolea
   const reconcile = useCallback(async (): Promise<boolean> => {
     const submitted = uncertainSubmission.current;
     if (readOnly || pending.current || statusRef.current !== 'uncertain' || !submitted) return false;
-    const fetcher = callbacks.current.fetcher ?? fetch;
+    const fetcher = callbacks.current.fetcher ?? staffFetch;
     pending.current = true;
     changeStatus('reconciling');
     try {
@@ -248,7 +249,7 @@ export function useWorkspaceDraft(initialDraft: WorkspaceDraft, readOnly: boolea
   }, [dirty, performSave, readOnly, state.sources, status]);
 
   const reload = useCallback(async () => {
-    const fetcher = callbacks.current.fetcher ?? fetch;
+    const fetcher = callbacks.current.fetcher ?? staffFetch;
     if (pending.current) return;
     // Editing is disabled by the caller while this explicitly destructive reload runs.
     pending.current = true;

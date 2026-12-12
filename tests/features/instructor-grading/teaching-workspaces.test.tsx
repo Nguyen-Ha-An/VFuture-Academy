@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import messages from '@/messages/en.json';
@@ -39,15 +39,17 @@ describe('teaching workspaces', () => {
   it.each([
     ['announcements', AnnouncementsWorkspace],
     ['schedules', ScheduleWorkspace],
-  ] as const)('falls back to an accessible option for an unknown course in %s', async (kind, Component) => {
+  ] as const)('requires an explicit selection for an unknown course in %s', async (kind, Component) => {
     window.history.replaceState({}, '', '/?branchId=school-1&courseId=not-assigned');
     const fetchMock = vi.fn((url: string) => url.startsWith('/api/v1/teaching/options') ? response(options)
       : kind === 'announcements' ? response({announcements:[]}) : response({assignments:[],schedules:[]}));
     vi.stubGlobal('fetch', fetchMock);
     render(<NextIntlClientProvider locale="en" messages={staffUiTestMessages(messages, 'en')}><CanvasProvider><Component branches={branches} locale="en" /></CanvasProvider></NextIntlClientProvider>);
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => kind === 'announcements'
-      ? url.includes('announcements?branchId=school-1&courseId=course-1')
-      : url.includes('schedules?branchId=school-1&courseVersionId=version-1'))).toBe(true));
+    expect(await screen.findByText(/This link is unavailable/)).toBeVisible();
+    expect(fetchMock.mock.calls.every(([url]) => url.includes('/teaching/options?'))).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toContain(kind === 'announcements' ? 'operation=announcement' : 'operation=schedule');
+    expect(screen.getByLabelText(kind === 'announcements' ? 'Course' : 'Course version')).toHaveValue(kind === 'announcements' ? 'Select course' : 'Select version');
+    expect(screen.queryByRole('button', { name: /Save/ })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url.includes('not-assigned'))).toBe(false);
   });
 
@@ -78,8 +80,34 @@ describe('teaching workspaces', () => {
       : response({announcements:[],assignments:[],schedules:[]}));
     vi.stubGlobal('fetch', fetchMock);
     render(<NextIntlClientProvider locale="en" messages={staffUiTestMessages(messages, 'en')}><CanvasProvider><Component branches={branches} locale="en" /></CanvasProvider></NextIntlClientProvider>);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(await screen.findByText(/This link is unavailable/)).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([url]) => url.includes('other-school') || url.includes('/announcements?') || url.includes('/schedules?'))).toBe(false);
+  });
+
+  it.each([
+    ['courseId=course-1', 'Select the course version'],
+    ['courseId=course-1&courseVersionId=wrong', 'This link is unavailable'],
+    ['courseId=course-1&courseVersionId=version-3', 'This link is unavailable'],
+    ['courseId=course-1&courseId=course-2', 'This link is unavailable'],
+  ])('never opens an ambiguous or mismatched schedule for %s', async (params, notice) => {
+    window.history.replaceState({}, '', '/?branchId=school-1&' + params);
+    const fetchMock = vi.fn((url: string) => url.includes('/options') ? response({
+      courses: [...options.courses, { id: 'course-2', title: 'Chemistry' }],
+      versions: [...options.versions, { ...options.versions[0], courseVersionId: 'version-2', version: 3 },
+        { courseId: 'course-2', courseTitle: 'Chemistry', courseVersionId: 'version-3', version: 1 }],
+    }) : response({ assignments: [], schedules: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<NextIntlClientProvider locale="en" messages={staffUiTestMessages(messages, 'en')}><CanvasProvider><ScheduleWorkspace branches={branches} locale="en" /></CanvasProvider></NextIntlClientProvider>);
+    expect(await screen.findByText(new RegExp(notice))).toBeVisible();
+    expect(fetchMock.mock.calls.every(([url]) => url.includes('/options?'))).toBe(true);
+    if (!params.includes('wrong') && !params.includes('&')) {
+      const user = userEvent.setup();
+      await user.click(screen.getByLabelText('Course version'));
+      await user.click(await screen.findByRole('option', { name: 'Physics · Version 3' }));
+      expect(await screen.findByText(/no assignments to schedule/)).toBeVisible();
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain('courseVersionId=version-2');
+    }
   });
 
   it('saves a private draft then publishes it only on the explicit action', async () => {
@@ -98,8 +126,8 @@ describe('teaching workspaces', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await user.click(screen.getByLabelText('Course'));
     await user.click(await screen.findByRole('option', { name: 'Physics' }));
-    await user.type(screen.getByLabelText('Title'), 'Welcome');
-    await user.type(screen.getByLabelText('Message'), 'Read chapter one');
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Welcome' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Read chapter one' } });
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Draft')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url.includes('/publish'))).toBe(false);
@@ -114,7 +142,7 @@ describe('teaching workspaces', () => {
   it('loads school versions and saves an optional deadline in Vietnam time', async () => {
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url.startsWith('/api/v1/teaching/options')) return response(options);
-      if (init?.method === 'PUT') return response({});
+      if (init?.method === 'PUT') return response({ schedule: { ...JSON.parse(String(init.body)), updatedAt: '2026-01-01T00:00:00Z' } });
       return response({ schedules: [], assignments: [{ itemId: 'exercise', blockId: null, title: 'First exercise' }] });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -129,15 +157,15 @@ describe('teaching workspaces', () => {
     await user.click(screen.getByLabelText('Assignment'));
     await user.click(await screen.findByRole('option', { name: 'First exercise' }));
     expect(fetchMock.mock.calls.some(([url]) => url.includes('/schedules?') && url.includes('locale=en'))).toBe(true);
-    await user.type(screen.getByLabelText('Deadline (optional)'), '2026-11-05T00:30');
+    fireEvent.change(screen.getByLabelText('Deadline (optional)'), { target: { value: '2026-11-05T00:30' } });
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
-    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ branchId: 'school-1', courseVersionId: 'version-1', itemId: 'exercise', blockId: null, dueAt: '2026-11-04T17:30:00.000Z' });
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ branchId: 'school-1', courseVersionId: 'version-1', itemId: 'exercise', blockId: null, dueAt: '2026-11-04T17:30:00.000Z', expectedUpdatedAt: null });
     await user.clear(screen.getByLabelText('Deadline (optional)'));
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(2));
     const clear = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')[1];
-    expect(JSON.parse(String(clear[1]?.body)).dueAt).toBeNull();
+    expect(JSON.parse(String(clear[1]?.body))).toMatchObject({ dueAt: null, expectedUpdatedAt: '2026-01-01T00:00:00Z' });
   });
 });

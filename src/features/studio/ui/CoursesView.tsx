@@ -3,6 +3,8 @@ import { useTranslations } from 'next-intl';
 import { StatCard, StatGrid } from '@/features/staff-ui/components';
 import type { CoursesData } from '@/features/studio/courses-data';
 import { StaffPageHeader } from '@/features/workspace/ui/StaffPageHeader';
+import type { CourseCreationTarget } from '@/features/studio/course-creation';
+import { StaffQuickStartLink } from '@/features/workspace/ui/StaffQuickStartLink';
 import { CourseImportButton } from './CourseImportButton';
 import { CoursesTable } from './CoursesTable';
 import { NewCourseDialog } from './NewCourseDialog';
@@ -10,13 +12,14 @@ import { NewCourseDialog } from './NewCourseDialog';
 export type CoursesViewProps = CoursesData & {
   /** Shows "New course" (the primary action) and the import button. */
   canCreate?: boolean;
+  creationTarget?: CourseCreationTarget;
 };
 
 /**
  * /studio/courses: H1 with the one primary action, snapshot KPIs by lifecycle stage (no deltas),
  * then the course data card. Props are plain data, so the e2e harness can render it with fixtures.
  */
-export function CoursesView({ rows, reviews, canCreate = false }: CoursesViewProps) {
+export function CoursesView({ rows, reviews, canCreate = false, creationTarget }: CoursesViewProps) {
   const legacy = useTranslations('studio.courses');
   const t = useTranslations('staffUi.studio.courses.kpi');
   const count = (stage: CoursesData['rows'][number]['stage']) => rows.filter((row) => row.stage === stage).length;
@@ -28,7 +31,7 @@ export function CoursesView({ rows, reviews, canCreate = false }: CoursesViewPro
         eyebrow={legacy('eyebrow')}
         title={legacy('title')}
         description={legacy('description')}
-        actions={canCreate ? <div className="flex flex-wrap gap-2"><CourseImportButton /><NewCourseDialog /></div> : undefined}
+        actions={<div className="flex flex-wrap items-center gap-2"><StaffQuickStartLink />{canCreate ? <><CourseImportButton creationTarget={creationTarget} /><NewCourseDialog creationTarget={creationTarget} /></> : null}</div>}
       />
       {rows.length > 0 ? (
         <StatGrid aria-label={t('label')}>

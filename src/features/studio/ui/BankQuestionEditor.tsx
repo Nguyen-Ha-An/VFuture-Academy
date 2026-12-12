@@ -1,4 +1,5 @@
 "use client";
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { json } from "@codemirror/lang-json";
 import { EditorView } from "@codemirror/view";
@@ -153,7 +154,7 @@ export function BankQuestionEditor({
       setText(source);
     },
     persist: async (source, signal) => {
-      const response = await fetch(
+      const response = await staffFetch(
         `/api/v1/studio/bank/${encodeURIComponent(detail.id)}`,
         {
           method: "PUT",
@@ -173,7 +174,7 @@ export function BankQuestionEditor({
       setDiagnostics([]);
       settledActivity.current = t("saved");
       setActivity(settledActivity.current);
-      void fetch(`/api/v1/studio/bank/${encodeURIComponent(detail.id)}`)
+      void staffFetch(`/api/v1/studio/bank/${encodeURIComponent(detail.id)}`)
         .then(async (r) =>
           r.ok ? ((await r.json()) as { data?: BankQuestionDetail }) : null,
         )
@@ -193,7 +194,7 @@ export function BankQuestionEditor({
       };
     },
     reconcile: async (source, signal) => {
-      const response = await fetch(
+      const response = await staffFetch(
         `/api/v1/studio/bank/${encodeURIComponent(detail.id)}`,
         { signal },
       );
@@ -232,7 +233,7 @@ export function BankQuestionEditor({
       if (generation !== validationGeneration.current) return;
       setActivity(t("validating"));
       try {
-        const response = await fetch("/api/v1/studio/bank/validate", {
+        const response = await staffFetch("/api/v1/studio/bank/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: text,

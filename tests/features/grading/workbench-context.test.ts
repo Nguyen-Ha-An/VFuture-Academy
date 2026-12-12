@@ -6,7 +6,7 @@ vi.mock('@/lib/supabase/server', () => ({ supabaseService: vi.fn(() => { throw n
 
 import { gradingWorkbenchContext, type WorkbenchDatabase, type WorkbenchQuery } from '@/features/grading/detail';
 import type { VersionTitles } from '@/features/grading/titles';
-import type { SubmissionQueuePage, SubmissionQueueSubmission } from '@/features/submissions/contracts';
+import { gradingQueueCursorAfter, type GradingQueueItem, type GradingQueueFilter } from '@/features/grading/queue';
 import type { Actor, Permission } from '@/lib/permissions';
 
 const VERSION = '11111111-1111-4111-8111-111111111111';
@@ -61,11 +61,11 @@ function titles(): Promise<Map<string, VersionTitles>> {
   }]]));
 }
 
-function row(id: string, overrides: Partial<SubmissionQueueSubmission> = {}): SubmissionQueueSubmission {
+function row(id: string, overrides: Partial<GradingQueueItem> = {}): GradingQueueItem {
   return {
-    id, userId: 'learner', learnerName: 'Learner', branchId: 'school-a', courseVersionId: VERSION, itemId: 'lesson-1',
-    blockId: null, assignmentId: 'lesson-1', attemptNo: 1, status: 'submitted', submittedAt: '2026-09-20T00:00:00+00:00',
-    payload: {}, files: [], ...overrides,
+    id, learnerName: 'Learner', branchId: 'school-a', courseVersionId: VERSION, itemId: 'lesson-1',
+    kind: 'assignment', assessmentId: 'lesson-1', attemptNo: 1, status: 'submitted', submittedAt: '2026-09-20T00:00:00+00:00',
+    branchName: 'School A', courseTitle: 'Course A', courseId: 'course-a', version: 1, itemTitle: 'Week one', late: false, ...overrides,
   };
 }
 
@@ -74,7 +74,7 @@ const submissionRow = { id: CURRENT, course_version_id: VERSION, item_id: 'lesso
 describe('grading workbench context · assignments', () => {
   it('resolves localized titles and the next oldest waiting submission after this one', async () => {
     const { database } = fakeDatabase(() => ({ data: submissionRow, error: null }));
-    const queue = vi.fn(async (_actor: Actor, _filter: unknown): Promise<SubmissionQueuePage> => ({ items: [row(NEXT)], nextCursor: null }));
+    const queue = vi.fn(async (_actor: Actor, _filter: unknown) => ({ items: [row(NEXT)], nextCursor: null }));
     const back = '/grading/queue?branchId=school-a&courseId=course-a&assignmentId=lesson-1&status=pending';
 
     const result = await gradingWorkbenchContext({
@@ -84,13 +84,12 @@ describe('grading workbench context · assignments', () => {
 
     expect(result.titles).toEqual({ course: 'Design thinking', item: 'Week 1 reflection' });
     const filter = queue.mock.calls[0][1] as unknown as Record<string, string>;
-    expect(filter).toMatchObject({ status: 'pending', branchId: 'school-a', courseId: 'course-a', assignmentId: 'lesson-1' });
+    expect(filter).toMatchObject({ status: 'pending', branchId: 'school-a', courseId: 'course-a', assessmentId: 'lesson-1', kind: 'assignment' });
     // Keyset cursor strictly after this submission, in the queue's own encoding.
-    expect(JSON.parse(Buffer.from(filter.cursor, 'base64url').toString('utf8'))).toEqual({ submittedAt: submissionRow.submitted_at, id: CURRENT });
+    expect(filter.cursor).toBe(gradingQueueCursorAfter(submissionRow.submitted_at, 'assignment', CURRENT));
     const next = new URL(result.nextHref!, 'http://x');
     expect(next.pathname).toBe(`/grading/assignments/${NEXT}`);
     expect(next.searchParams.get('back')).toBe(back);
-    expect(next.searchParams.get('status')).toBe('pending');
   });
 
   it('localizes titles for Vietnamese', async () => {
@@ -104,7 +103,7 @@ describe('grading workbench context · assignments', () => {
 
   it('wraps to the oldest other waiting submission when none waits after this one, never itself', async () => {
     const { database } = fakeDatabase(() => ({ data: submissionRow, error: null }));
-    const queue = vi.fn(async (_actor: Actor, filter: { cursor?: string }): Promise<SubmissionQueuePage> => filter.cursor
+    const queue = vi.fn(async (_actor: Actor, filter: { cursor?: string }) => filter.cursor
       ? { items: [], nextCursor: null }
       : { items: [row(CURRENT), row(OLDER)], nextCursor: null });
 
@@ -114,21 +113,36 @@ describe('grading workbench context · assignments', () => {
     );
 
     expect(queue).toHaveBeenCalledTimes(2);
-    expect(queue.mock.calls[1][1]).toEqual({ status: 'pending', branchId: 'school-a' });
+    expect(queue.mock.calls[1][1]).toEqual({ status: 'pending', branchId: 'school-a', limit: 2 });
     expect(result.nextHref).toContain(`/grading/assignments/${OLDER}`);
   });
 
-  it('follows the queue cursor past pages the waiting filter leaves empty', async () => {
+  it('allows an exam after an assignment with the same UUID and retains the original cursor and report return', async () => {
     const { database } = fakeDatabase(() => ({ data: submissionRow, error: null }));
-    const queue = vi.fn()
-      .mockResolvedValueOnce({ items: [], nextCursor: 'page-2' })
-      .mockResolvedValueOnce({ items: [row(NEXT)], nextCursor: null });
-    const result = await gradingWorkbenchContext(
-      { kind: 'assignments', id: CURRENT, actor: actor(['submission.grade']), locale: 'en' },
-      { database, queue, titles },
-    );
-    expect(queue.mock.calls[1][1]).toMatchObject({ cursor: 'page-2' });
-    expect(result.nextHref).toContain(NEXT);
+    const cursor = gradingQueueCursorAfter(submissionRow.submitted_at, 'exam', OLDER);
+    const back = '/grading/queue?status=all&courseId=course-a&courseVersionId=' + VERSION + '&back=%2Fgrading%2Freports&cursor=' + cursor;
+    const queue = vi.fn(async (_actor: Actor, _filter: GradingQueueFilter) => ({
+      items: [row(CURRENT, { kind: 'exam', status: 'pending_manual' })], nextCursor: null,
+    }));
+    const result = await gradingWorkbenchContext({
+      kind: 'assignments', id: CURRENT, actor: actor(['submission.grade']), locale: 'en', search: { back, branchId: 'school-a' },
+    }, { database, queue, titles });
+    expect(queue.mock.calls[0][1]).toEqual({ status: 'pending', courseId: 'course-a', courseVersionId: VERSION,
+      cursor: gradingQueueCursorAfter(submissionRow.submitted_at, 'assignment', CURRENT), limit: 2 });
+    const next = new URL(result.nextHref!, 'http://x');
+    expect(next.pathname).toBe('/grading/exams/' + CURRENT);
+    expect(next.searchParams.get('back')).toBe(back);
+  });
+
+  it.each(['branchId=school-b', 'status=completed', 'kind=invalid'])('does not broaden restricted filters (%s)', async query => {
+    const { database } = fakeDatabase(() => ({ data: submissionRow, error: null }));
+    const queue = vi.fn();
+    const result = await gradingWorkbenchContext({
+      kind: 'assignments', id: CURRENT, actor: actor(['submission.grade']), locale: 'en', scopeBranchId: 'school-a',
+      search: { back: '/grading/queue?' + query },
+    }, { database, queue, titles });
+    expect(queue).not.toHaveBeenCalled();
+    expect(result.nextHref).toBeNull();
   });
 
   it('says nothing is next when the queue is empty', async () => {
@@ -195,32 +209,42 @@ describe('grading workbench context · assignments', () => {
 describe('grading workbench context · exams', () => {
   const attemptRow = { id: CURRENT, course_version_id: VERSION, item_id: 'exam-1', branch_id: 'school-a', branch_scope_known: true, submitted_at: '2026-09-10T08:00:00+00:00' };
 
-  it('links the next pending manual attempt of the same exam and school', async () => {
-    // The attempt lookup is a single row; the next-attempt read is the one that sets a limit.
-    const { database, calls } = fakeDatabase((call) => call.ops.some(([name]) => name === 'limit')
-      ? { data: [{ id: NEXT, branch_id: 'school-a', submitted_at: '2026-09-11T00:00:00+00:00' }], error: null }
-      : { data: attemptRow, error: null });
-    const back = '/grading/assessments?branchId=school-a&courseId=course-a&exam=x';
-
+  it('scopes a direct assessment link to the pinned exam and school', async () => {
+    const { database } = fakeDatabase(() => ({ data: attemptRow, error: null }));
+    const back = '/grading/assessments?branchId=school-a&courseId=course-a';
+    const queue = vi.fn(async (_actor: Actor, _filter: GradingQueueFilter) => ({
+      items: [row(NEXT, { kind: 'exam', status: 'pending_manual' })], nextCursor: null,
+    }));
     const result = await gradingWorkbenchContext({
       kind: 'exams', id: CURRENT, actor: actor(['submission.grade']), locale: 'en',
-      search: { branchId: 'school-a', courseId: 'course-a', exam: `${VERSION}:exam-1`, back },
-    }, { database, titles });
-
+      search: { branchId: 'school-a', courseId: 'course-a', exam: VERSION + ':exam-1', back },
+    }, { database, titles, queue });
     expect(result.titles).toEqual({ course: 'Design thinking', item: 'Midterm exam' });
-    const nextQuery = calls.find((call) => call.ops.some(([name]) => name === 'limit'))!;
-    expect(nextQuery.table).toBe('exam_attempts');
-    expect(nextQuery.ops).toEqual(expect.arrayContaining([
-      ['eq', ['status', 'pending_manual']],
-      ['eq', ['course_version_id', VERSION]],
-      ['eq', ['item_id', 'exam-1']],
-      ['eq', ['branch_id', 'school-a']],
-      ['or', [`submitted_at.gt.${attemptRow.submitted_at},and(submitted_at.eq.${attemptRow.submitted_at},id.gt.${CURRENT})`]],
-    ]));
+    expect(queue.mock.calls[0][1]).toMatchObject({ kind: 'exam', branchId: 'school-a', courseVersionId: VERSION,
+      assessmentId: 'exam-1', itemId: 'exam-1', cursor: gradingQueueCursorAfter(attemptRow.submitted_at, 'exam', CURRENT) });
     const next = new URL(result.nextHref!, 'http://x');
-    expect(next.pathname).toBe(`/grading/exams/${NEXT}`);
+    expect(next.pathname).toBe('/grading/exams/' + NEXT);
     expect(next.searchParams.get('back')).toBe(back);
-    expect(next.searchParams.get('exam')).toBe(`${VERSION}:exam-1`);
+    expect(next.searchParams.get('courseVersionId')).toBe(VERSION);
+    expect(next.searchParams.get('itemId')).toBe('exam-1');
+  });
+
+  it('continues from a manual exam to an assignment on the home workload', async () => {
+    const { database } = fakeDatabase(() => ({ data: attemptRow, error: null }));
+    const result = await gradingWorkbenchContext({
+      kind: 'exams', id: CURRENT, actor: actor(['submission.grade']), locale: 'en', search: { back: '/grading' },
+    }, { database, titles, queue: async () => ({ items: [row(NEXT)], nextCursor: null }) });
+    expect(result.nextHref).toBe('/grading/assignments/' + NEXT + '?branchId=school-a&back=%2Fgrading');
+  });
+
+  it('uses the workload fallback timestamp for historical exams without a submission timestamp', async () => {
+    const started = '2026-09-09T08:00:00.123456+00:00';
+    const { database } = fakeDatabase(() => ({ data: { ...attemptRow, submitted_at: null, started_at: started }, error: null }));
+    const queue = vi.fn(async (_actor: Actor, _filter: GradingQueueFilter) => ({ items: [row(NEXT)], nextCursor: null }));
+    await gradingWorkbenchContext({
+      kind: 'exams', id: CURRENT, actor: actor(['submission.grade']), locale: 'en',
+    }, { database, titles, queue });
+    expect(queue.mock.calls[0][1].cursor).toBe(gradingQueueCursorAfter(started, 'exam', CURRENT));
   });
 
   it('hides an exam attempt whose school history is unknown from a school grader', async () => {

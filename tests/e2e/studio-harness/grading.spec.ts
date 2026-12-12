@@ -9,9 +9,9 @@ test('grading pages render the assessment workspace shell and its full sidebar',
   await page.setViewportSize({width: 1440, height: 900});
   await page.goto('/grading/exams/fixture-attempt');
 
-  const sidebar = page.getByRole('navigation', {name: 'Assessment & grading navigation'});
+  const sidebar = page.getByRole('navigation', {name: 'Teaching navigation'});
   await expect(sidebar).toBeVisible();
-  for (const [label, href] of [['Assessments', '/grading/assessments'], ['Grading queue', '/grading/queue'], ['Learning reports', '/grading/reports']] as const) {
+  for (const [label, href] of [['Assessments', '/grading/assessments'], ['Grading', '/grading/queue'], ['Reports', '/grading/reports']] as const) {
     await expect(sidebar.getByRole('link', {name: label})).toHaveAttribute('href', href);
   }
   // The workspace switcher offers all three staff workspaces, not just this one.
@@ -24,9 +24,9 @@ test('grading pages render the assessment workspace shell and its full sidebar',
 test('reports render inside the same assessment workspace shell', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900});
   await page.goto('/grading/reports?canGrade=1&lang=en');
-  const sidebar = page.getByRole('navigation', {name: 'Assessment & grading navigation'});
+  const sidebar = page.getByRole('navigation', {name: 'Teaching navigation'});
   await expect(sidebar).toBeVisible();
-  await expect(sidebar.getByRole('link', {name: 'Learning reports'})).toBeVisible();
+  await expect(sidebar.getByRole('link', {name: 'Reports'})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Learning reports', exact: true})).toBeVisible();
 });
 

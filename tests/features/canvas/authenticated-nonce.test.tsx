@@ -11,7 +11,7 @@ vi.mock('@/lib/auth', () => ({ loginDestination: async () => '/login' }));
 vi.mock('@/lib/workspace-admission', () => ({ workspaceEntries: () => ({ studio: null, grading: null, admin: null }) }));
 vi.mock('@/features/workspace-ui/theme.server', () => ({ readWorkspaceTheme: async () => 'light' }));
 vi.mock('@/features/workspace-ui/identity.server', () => ({ learnerIdentity: async () => ({ name: 'Synthetic fixture', initials: 'SF' }) }));
-vi.mock('@/features/staff-ui/chrome.server', () => ({ readStaffChrome: async () => ({ theme: 'light', sidebarOpen: true, identity: { name: 'Synthetic fixture', initials: 'SF' } }) }));
+vi.mock('@/features/staff-ui/chrome.server', () => ({ readStaffChrome: async () => ({ theme: 'light', identity: { name: 'Synthetic fixture', initials: 'SF' } }) }));
 vi.mock('@/features/staff-ui/fonts', () => ({ preloadStaffFonts() {} }));
 vi.mock('@/features/workspace/context', () => ({
   studioPageContext: async () => ({ actor: { userId: 'nonce-fixture' }, scope: { kind: 'central' }, permissions: [], options: [], entries: {} }),

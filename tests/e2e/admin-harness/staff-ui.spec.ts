@@ -9,14 +9,12 @@ const ROUTES: StaffRoute[] = [
 
 describeStaffShell(ROUTES);
 
-test('12px Vietnamese sidebar labels and Account Tray identity render unclipped at line-height 1.4+', async ({ page }) => {
+test('Vietnamese workspace links and Account Tray identity render unclipped at line-height 1.4+', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(withQuery('/admin/users'));
-  const labels = page.locator('[data-sidebar="group-label"]');
-  await expect(labels.filter({ hasText: vi.adminNav.system })).toBeVisible();
-  for (const label of await labels.all()) {
-    expect((await expectUnclipped(label)).fontSize).toBe(12);
-  }
+  const labels = page.locator('.staff-destinations > a');
+  await expect(labels.filter({ hasText: vi.adminNav.users })).toBeVisible();
+  for (const label of await labels.all()) await expectUnclipped(label);
   const account = accountButton(page);
   const tray = await openAccountTray(page);
   await expect(tray.locator('.canvas-account-identity h3')).toHaveText('Nguyễn Thị Thanh Hương');
@@ -52,8 +50,8 @@ test('while a scope switch is in flight the overlay covers the whole page, top b
   await expect(overlay).toBeVisible();
   // Whatever sits under the banner's controls and the page body is the overlay, so nothing there takes a click.
   const header = page.locator('[data-slot="sidebar-inset"] > header');
-  const search = header.getByRole('button', { name: shellStrings.vi.search, exact: true });
-  for (const target of [search, page.locator('[data-sidebar="trigger"]'), page.locator('#admin-main h1')]) {
+  const search = header.getByRole('button', { name: shellStrings.vi.search, exact: true, includeHidden: true });
+  for (const target of [search, page.locator('.staff-destinations a').first(), page.locator('#admin-main h1')]) {
     const box = (await target.boundingBox())!;
     const covered = await overlay.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), { x: box.x + box.width / 2, y: box.y + box.height / 2 });
     expect(covered).toBe(true);

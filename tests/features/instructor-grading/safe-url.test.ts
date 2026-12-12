@@ -31,6 +31,11 @@ describe('safeInternalHref', () => {
       .toBe('/grading/queue?branchId=vinsmc&status=in_review');
   });
 
+  it('keeps a nested report destination in a queue query without treating it as a path', () => {
+    const href = '/grading/queue?courseId=design&back=%2Fgrading%2Freports%3FcourseId%3Ddesign';
+    expect(safeInternalHref(href)).toBe(href);
+  });
+
   it('rejects off-origin destinations', () => {
     expect(safeInternalHref('https://evil.example')).toBeNull();
     expect(safeInternalHref('https://evil.example/grading/queue')).toBeNull();

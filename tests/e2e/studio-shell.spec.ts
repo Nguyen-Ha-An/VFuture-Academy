@@ -11,10 +11,13 @@ test.describe('@main-unique Studio and Admin shell smoke', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Courses', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'New course', exact: true })).toBeVisible();
 
-    // Media is a section of the content library (studio-navigation.ts children), not its own sidebar entry.
-    await navigation.getByRole('link', { name: 'Content library', exact: true }).click();
+    const library = navigation.getByRole('link', { name: 'Library', exact: true });
+    if (!await library.isVisible()) await navigation.getByRole('button', { name: 'More' }).click();
+    await library.click();
     await expect(page).toHaveURL(/\/studio\/library$/, { timeout: 20_000 });
-    await page.goto('/studio/media', { waitUntil: 'domcontentloaded', timeout: 20_000 });
+    await navigation.getByRole('button', { name: 'More' }).click();
+    await navigation.getByRole('link', { name: 'Media', exact: true }).click();
+    await expect(page).toHaveURL(/\/studio\/media$/, { timeout: 20_000 });
     await expect(page.getByRole('heading', { level: 1, name: 'Media', exact: true })).toBeVisible();
     await expect(page.getByLabel('Choose files', { exact: true })).toBeAttached();
 

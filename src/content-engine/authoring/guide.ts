@@ -195,8 +195,8 @@ const TOPICS: Record<AuthoringGuideTopic, { title: string; body: string }> = {
     body: [
       '`prepare_import` returns the current numbered steps and the exact `importText` for the Studio interface language selected by `uiLocale`. Use those returned steps and show `importText` verbatim in one JSON code block. Never edit, truncate, reformat, or place course content in the Studio URL.',
       '1. Open the returned `studioUrl` while signed in as the same account. If the page is read only, select the returned `ownerScopeKey`.',
-      '2. Save any unsaved Studio changes, then ask the assistant to read the item and prepare the import again. An optional backup is **More actions → Export current JSON**.',
-      '3. Choose **More actions → Import → Single item**, then paste the exact `importText`.',
+      '2. Save any unsaved Studio changes, then ask the assistant to read the item and prepare the import again. An optional backup is **Advanced tools → Export current JSON**.',
+      '3. Choose **Advanced tools → Import → Single item**, then paste the exact `importText`.',
       '4. Select **Replace the existing {kind} with id {id}**. The target module is preset to the item’s current module.',
       '5. Choose **Apply to draft**. Studio autosaves valid changes shortly after Apply, so treat it as a save.',
       '6. Ask the assistant to call `verify_import` with `courseId`, `itemId`, `baseItemHash`, `proposedItemHash`, the exact `importText`, and the unchanged signed `preparationProof` from `prepare_import`. Do not paste the proof into Studio. `VERIFIED` means the stored item matches. For `MISMATCH` or `NOT_SAVED_YET`, inspect the saved draft before continuing. A proof expires after seven days; if it expires, read the current item and prepare a new import.',

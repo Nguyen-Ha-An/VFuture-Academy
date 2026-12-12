@@ -1,26 +1,8 @@
 {
   "vi": {
     "home": {
-      "eyebrow": "Studio",
       "title": "Không gian nội dung",
-      "description": "Soạn, duyệt và phát hành nội dung học tập trong phạm vi được cấp quyền.",
       "central": "Trung tâm",
-      "unknownPerson": "Người dùng không xác định",
-      "primary": {
-        "reviews": "Mở hàng đợi duyệt",
-        "library": "Mở thư viện nội dung",
-        "courses": "Mở khóa học"
-      },
-      "kpi": {
-        "label": "Chỉ số nội dung",
-        "waiting": "Đang chờ duyệt",
-        "waitingHint": "Yêu cầu duyệt đang mở",
-        "waitingItemsHint": "Mục nội dung đang được duyệt",
-        "changesRequested": "Cần chỉnh sửa",
-        "drafts": "Bản nháp",
-        "published": "Đã xuất bản",
-        "snapshotHint": "Số mục hiện tại"
-      },
       "stages": {
         "draft": "Bản nháp",
         "in_review": "Đang duyệt",
@@ -28,24 +10,6 @@
         "approved": "Đã duyệt",
         "published": "Đã xuất bản",
         "archived": "Đã lưu trữ"
-      },
-      "pipeline": {
-        "title": "Vòng đời nội dung",
-        "description": "Mỗi mục nội dung nằm ở đúng một giai đoạn."
-      },
-      "chart": {
-        "title": "Nội dung theo loại",
-        "description": "Số mục hiện tại theo từng giai đoạn.",
-        "category": "Loại nội dung",
-        "summary": "{total, plural, other {# mục nội dung}} thuộc {types, plural, other {# loại}}.",
-        "reviewFlow": "Trong quy trình duyệt"
-      },
-      "activity": {
-        "title": "Hoạt động nội dung gần đây",
-        "updated": "đã cập nhật",
-        "submitted": "đã gửi duyệt",
-        "empty": "Chưa có hoạt động nội dung nào.",
-        "unavailable": "Không thể tải hoạt động nội dung."
       },
       "columns": {
         "content": "Nội dung",
@@ -55,39 +19,23 @@
         "updated": "Cập nhật",
         "submitted": "Gửi duyệt"
       },
+      "noActions": "Không có việc cần xử lý trong phạm vi này.",
+      "contentUnavailable": "Không thể tải bản nháp và yêu cầu chỉnh sửa.",
+      "drafts": {
+        "title": "Bản nháp cần xử lý",
+        "empty": "Không có bản nháp cần xử lý.",
+        "all": "Xem tất cả bản nháp"
+      },
+      "changes": {
+        "title": "Cần chỉnh sửa",
+        "empty": "Không có yêu cầu chỉnh sửa.",
+        "all": "Xem tất cả yêu cầu chỉnh sửa"
+      },
       "waiting": {
         "title": "Đang chờ duyệt",
-        "description": "Yêu cầu chờ lâu nhất hiển thị trước.",
         "empty": "Không có yêu cầu nào đang chờ duyệt.",
         "unavailable": "Không thể tải hàng đợi duyệt.",
-        "footer": "Mở hàng đợi duyệt",
-        "by": "bởi {name}"
-      },
-      "recent": {
-        "title": "Nội dung gần đây",
-        "description": "Mục cập nhật gần nhất hiển thị trước.",
-        "empty": "Chưa có nội dung nào trong phạm vi này.",
-        "unavailable": "Không thể tải nội dung gần đây.",
-        "footer": "Mở thư viện nội dung"
-      },
-      "shortcuts": {
-        "title": "Lối tắt",
-        "courses": {
-          "title": "Khoá học",
-          "description": "Tiếp tục soạn nội dung và kiểm tra bản xem trước."
-        },
-        "library": {
-          "title": "Thư viện nội dung",
-          "description": "Tìm tài nguyên, dự án, cơ hội và tệp nội dung."
-        },
-        "questionBank": {
-          "title": "Ngân hàng câu hỏi",
-          "description": "Soạn và quản lý các phiên bản câu hỏi."
-        },
-        "reviews": {
-          "title": "Duyệt nội dung",
-          "description": "Theo dõi bản gửi duyệt và quyết định xuất bản."
-        }
+        "all": "Xem tất cả mục chờ duyệt"
       }
     },
     "library": {
@@ -100,11 +48,7 @@
       "focused": "Đang hiển thị một mục: {id}.",
       "showAll": "Hiện tất cả nội dung",
       "createMenu": "Tạo nội dung",
-      "openEditor": "Mở trình chỉnh sửa",
-      "stats": {
-        "label": "Tổng quan nội dung",
-        "total": "Tổng nội dung"
-      }
+      "openEditor": "Mở trình chỉnh sửa"
     },
     "reviews": {
       "listTitle": "Yêu cầu duyệt",
@@ -132,26 +76,8 @@
   },
   "en": {
     "home": {
-      "eyebrow": "Studio",
       "title": "Content workspace",
-      "description": "Author, review, and publish learning content within your authorized scope.",
       "central": "Central",
-      "unknownPerson": "Unknown user",
-      "primary": {
-        "reviews": "Open review queue",
-        "library": "Open content library",
-        "courses": "Open courses"
-      },
-      "kpi": {
-        "label": "Content metrics",
-        "waiting": "Waiting for review",
-        "waitingHint": "Open review requests",
-        "waitingItemsHint": "Content items in review",
-        "changesRequested": "Changes requested",
-        "drafts": "Drafts",
-        "published": "Published",
-        "snapshotHint": "Items right now"
-      },
       "stages": {
         "draft": "Draft",
         "in_review": "In review",
@@ -159,24 +85,6 @@
         "approved": "Approved",
         "published": "Published",
         "archived": "Archived"
-      },
-      "pipeline": {
-        "title": "Content lifecycle",
-        "description": "Each content item sits in exactly one stage."
-      },
-      "chart": {
-        "title": "Content by type",
-        "description": "Current items in each stage.",
-        "category": "Content type",
-        "summary": "{total, plural, one {# content item} other {# content items}} across {types, plural, one {# type} other {# types}}.",
-        "reviewFlow": "In the review flow"
-      },
-      "activity": {
-        "title": "Recent content activity",
-        "updated": "updated",
-        "submitted": "submitted for review",
-        "empty": "No content activity yet.",
-        "unavailable": "Content activity is temporarily unavailable."
       },
       "columns": {
         "content": "Content",
@@ -186,39 +94,23 @@
         "updated": "Updated",
         "submitted": "Submitted"
       },
+      "noActions": "There are no tasks for you in this scope.",
+      "contentUnavailable": "Drafts and requested changes are temporarily unavailable.",
+      "drafts": {
+        "title": "Drafts needing attention",
+        "empty": "No drafts need attention.",
+        "all": "View all drafts"
+      },
+      "changes": {
+        "title": "Changes requested",
+        "empty": "No changes requested.",
+        "all": "View all requested changes"
+      },
       "waiting": {
         "title": "Waiting for review",
-        "description": "Longest-waiting requests first.",
         "empty": "Nothing is waiting for review.",
         "unavailable": "The review queue is temporarily unavailable.",
-        "footer": "Open review queue",
-        "by": "by {name}"
-      },
-      "recent": {
-        "title": "Recent content",
-        "description": "Most recently updated first.",
-        "empty": "No content in this scope yet.",
-        "unavailable": "Recent content is temporarily unavailable.",
-        "footer": "Open content library"
-      },
-      "shortcuts": {
-        "title": "Shortcuts",
-        "courses": {
-          "title": "Courses",
-          "description": "Continue authoring and check the learner preview."
-        },
-        "library": {
-          "title": "Content library",
-          "description": "Find resources, projects, opportunities, and media."
-        },
-        "questionBank": {
-          "title": "Question bank",
-          "description": "Author and manage question versions."
-        },
-        "reviews": {
-          "title": "Content review",
-          "description": "Track submitted revisions and publication decisions."
-        }
+        "all": "View all pending reviews"
       }
     },
     "library": {
@@ -231,11 +123,7 @@
       "focused": "Showing one item: {id}.",
       "showAll": "Show all content",
       "createMenu": "Create content",
-      "openEditor": "Open editor",
-      "stats": {
-        "label": "Content overview",
-        "total": "All content"
-      }
+      "openEditor": "Open editor"
     },
     "reviews": {
       "listTitle": "Review requests",

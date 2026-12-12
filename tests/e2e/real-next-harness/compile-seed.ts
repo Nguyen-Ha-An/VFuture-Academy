@@ -2,11 +2,21 @@ import { compileCourse } from '../../../src/content-engine/compile';
 import { FIXTURES, fixtureResolver } from '../../../src/content-engine/fixtures';
 
 /** Seed generation only. The running Next app imports its normal production services. */
-export async function compileRoutingSeed() {
+export async function compileRoutingSeed(staff = false) {
   const original = structuredClone(FIXTURES['all-question-types']);
   const lesson = original.items['every-type'] as { blocks: Array<{ type: string; questions?: unknown[] }> };
   const quiz = lesson.blocks.find(block => block.type === 'quiz' && Array.isArray(block.questions));
   if (!quiz?.questions?.length) throw new Error('Missing canonical all-question-types quiz');
+  // The quiz fixture uses unscored reflections. Opt into actual instructor
+  // grading only in the staff fixture and only for this cloned exam.
+  if (staff) {
+    for (const question of quiz.questions as Array<{id: string; points?: number; selfAssessment?: boolean}>) {
+      if (question.id === 'q-essay' || question.id === 'q-upload') {
+        question.points = question.id === 'q-essay' ? 6 : 5;
+        question.selfAssessment = false;
+      }
+    }
+  }
   const id = 'academy-route-fixture';
   const exam = {
     schemaVersion: 1, kind: 'exam', id: 'exam-routing', title: { en: 'Routing fixture exam', vi: 'Bài kiểm tra định tuyến' },

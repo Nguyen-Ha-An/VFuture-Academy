@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ValidationReport } from '@/content-engine/diagnostics';
 import { FIXTURES } from '@/content-engine/fixtures';
@@ -25,6 +25,7 @@ vi.mock('@/features/studio/ui/VersionsDrawer', () => ({
   ),
 }));
 
+import { renderJsonWorkspace } from './workspace-test-tools';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
 const messages = staffUiTestMessages(enMessages, 'en');
@@ -32,28 +33,27 @@ const messages = staffUiTestMessages(enMessages, 'en');
 const draft: WorkspaceDraft = { id: 'draft-1', courseId: 'minimal', manifest: FIXTURES.minimal.manifest, items: FIXTURES.minimal.items, baseVersionId: null, checklist: {}, updatedAt: '2026-09-05T07:00:00.000Z' };
 const report: ValidationReport = { ok: true, errors: [], warnings: [], summary: { modules: 1, items: { lesson: 1, exam: 0, assignment: 1 }, blocks: 1, questions: {}, totalPoints: 0, languages: ['en'] } };
 
-// These contracts exercise manual JSON editing; the Canvas default is visual.
-beforeEach(() => { window.localStorage.setItem('academy.canvas.editor-mode', 'json'); });
 afterEach(() => { cleanup(); mocks.router.push.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('read-only workspace', () => {
   it('exposes readable JSON without save, publish, import, or outline mutation controls', async () => {
-    render(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
+    renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
 
     expect(screen.getByRole('textbox', { name: 'JSON editor for manifest' })).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add module' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove module/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced tools' }));
     expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
     await Promise.resolve();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect((screen.getByRole('textbox', { name: 'JSON editor for manifest' }) as HTMLTextAreaElement).value).toContain('Minimal course');
   });
 
   it('never exposes the author review workflow from a read-only workspace', () => {
-    render(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
+    renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
 
     expect(screen.getByRole('textbox', { name: 'JSON editor for manifest' })).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
@@ -63,7 +63,7 @@ describe('read-only workspace', () => {
   it('ignores editor changes and keyboard save attempts', () => {
     const fetcher = vi.fn();
     vi.stubGlobal('fetch', fetcher);
-    render(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
+    renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}><Workspace initialDraft={draft} initialReport={report} readOnly /></NextIntlClientProvider>);
     const editor = screen.getByRole('textbox', { name: 'JSON editor for manifest' });
     const original = (editor as HTMLTextAreaElement).value;
 

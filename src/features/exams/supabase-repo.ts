@@ -1,9 +1,12 @@
 import 'server-only';
 
 import { supabaseService } from '@/lib/supabase/server';
+import { reviewAccess } from './review-policy';
 import { ExamError } from './types';
 import type {
   AttemptStatus,
+  StudioAttemptPage,
+  StudioAttemptFilter,
   ExamAnswerRecord,
   ExamAttemptRecord,
   ExamEventRecord,
@@ -22,6 +25,7 @@ export interface ExamQuery extends PromiseLike<DatabaseResult> {
   not(column: string, operator: string, value: unknown): this;
   or(filters: string, options?: unknown): this;
   order(column: string, options?: { ascending?: boolean }): this;
+  range(from: number, to: number): this;
   insert(value: unknown): this;
   update(value: unknown): this;
   upsert(value: unknown, options?: unknown): this;
@@ -34,7 +38,7 @@ export interface ExamDatabase {
   rpc(name: string, args?: Record<string, unknown>): PromiseLike<DatabaseResult>;
 }
 
-const ATTEMPT_BASE_COLUMNS = [
+const SUMMARY_COLUMNS = [
   'id',
   'user_id',
   'course_version_id',
@@ -42,9 +46,6 @@ const ATTEMPT_BASE_COLUMNS = [
   'attempt_no',
   'status',
   'late',
-  'question_set',
-  'sequential_step',
-  'grading_snapshot',
   'started_at',
   'deadline_at',
   'submitted_at',
@@ -56,11 +57,12 @@ const ATTEMPT_BASE_COLUMNS = [
   'branch_id',
   'branch_scope_known',
 ].join(',');
-const ATTEMPT_COLUMNS = ATTEMPT_BASE_COLUMNS;
+const ATTEMPT_COLUMNS = [SUMMARY_COLUMNS, 'question_set', 'sequential_step', 'grading_snapshot'].join(',');
 const STUDIO_ATTEMPT_COLUMNS = [
-  ATTEMPT_BASE_COLUMNS,
-  'profile:profiles!exam_attempts_user_id_fkey!inner(display_name,handle)',
+  SUMMARY_COLUMNS,
+  'profile:profiles!exam_attempts_user_id_fkey(display_name,handle)',
   'integrity_events:exam_attempt_events(count)',
+  'review_policy:grading_snapshot->exam->review',
 ].join(',');
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -126,7 +128,7 @@ function relatedCount(row: Record<string, unknown>, key: string): number {
   return nullableNumber(record(raw)?.count) ?? 0;
 }
 
-function toAttempt(value: unknown, branchFallback: string | null = null): ExamAttemptRecord {
+function toSummary(value: unknown, branchFallback: string | null = null) {
   const row = record(value);
   if (!row) throw new Error('Invalid exam attempt database row');
   return {
@@ -138,9 +140,6 @@ function toAttempt(value: unknown, branchFallback: string | null = null): ExamAt
     attemptNo: nullableNumber(row.attempt_no) ?? 0,
     status: requiredString(row, 'status') as AttemptStatus,
     late: row.late === true,
-    questionSet: row.question_set as ExamAttemptRecord['questionSet'],
-    sequentialStep: nullableNumber(row.sequential_step) ?? 0,
-    gradingSnapshot: row.grading_snapshot as ExamAttemptRecord['gradingSnapshot'],
     startedAt: requiredDate(row.started_at),
     deadlineAt: nullableDate(row.deadline_at),
     submittedAt: nullableDate(row.submitted_at),
@@ -151,6 +150,17 @@ function toAttempt(value: unknown, branchFallback: string | null = null): ExamAt
     // Every attempt written before migration 20260907092000 reads as null here,
     // which is exactly what keeps historical results on the legacy release path.
     resultAvailableAt: nullableDate(row.result_available_at),
+  };
+}
+
+function toAttempt(value: unknown, branchFallback: string | null = null): ExamAttemptRecord {
+  const row = record(value);
+  if (!row) throw new Error('Invalid exam attempt database row');
+  return {
+    ...toSummary(row, branchFallback),
+    questionSet: row.question_set as ExamAttemptRecord['questionSet'],
+    sequentialStep: nullableNumber(row.sequential_step) ?? 0,
+    gradingSnapshot: row.grading_snapshot as ExamAttemptRecord['gradingSnapshot'],
   };
 }
 
@@ -290,35 +300,59 @@ export class SupabaseExamRepo implements ExamRepo {
     return rows(assertDatabase(result, 'list exam attempts')).map((row) => toAttempt(row));
   }
 
-  async listStudioAttempts(
-    itemId: string,
-    courseVersionId: string,
-    branchId: string,
-    includeUnassigned: boolean,
-  ) {
-    let query = this.database.from('exam_attempts')
-      .select(STUDIO_ATTEMPT_COLUMNS)
-      .eq('item_id', itemId)
-      .eq('course_version_id', courseVersionId);
-    query = includeUnassigned
-      ? query.or(`branch_id.eq.${branchId},branch_id.is.null`)
-      : query.eq('branch_scope_known', true).eq('branch_id', branchId);
-    const result = await query.order('attempt_no', { ascending: true });
-    return rows(assertDatabase(result, 'list studio exam attempts')).map((row) => ({
-      attempt: toAttempt(row),
-      eventCount: relatedCount(row, 'integrity_events'),
-      learnerName: profileNameOf(row),
-    }));
-  }
-
-  async countUnassignedStudioAttempts(itemId: string, courseVersionId: string) {
-    const result = await this.database.from('exam_attempts')
-      .select('id,branch_scope_known', { count: 'exact', head: true })
+  private studioScope(itemId: string, courseVersionId: string, branchId: string, columns: string, countOnly = false) {
+    return this.database.from('exam_attempts')
+      .select(columns, countOnly ? { count: 'exact', head: true } : undefined)
       .eq('item_id', itemId)
       .eq('course_version_id', courseVersionId)
-      .eq('branch_scope_known', false);
-    assertDatabase(result, 'count unassigned studio exam attempts');
-    return result.count ?? 0;
+      .eq('branch_scope_known', true)
+      .eq('branch_id', branchId);
+  }
+
+  async listStudioAttempts(itemId: string, courseVersionId: string, branchId: string, { page, status }: StudioAttemptPage) {
+    const pageSize = 50;
+    const from = (page - 1) * pageSize;
+    const filtered = (filter: StudioAttemptFilter, countOnly = false) => {
+      const query = this.studioScope(itemId, courseVersionId, branchId, countOnly ? 'id' : STUDIO_ATTEMPT_COLUMNS, countOnly);
+      if (filter === 'released') return query.eq('status', 'graded').not('released_at', 'is', null);
+      return filter === 'all' ? query : query.eq('status', filter);
+    };
+    const count = async (filter: StudioAttemptFilter) => {
+      const result = await filtered(filter, true);
+      assertDatabase(result, 'count studio exam attempts');
+      if (result.count == null) throw new Error('Missing exam attempt count');
+      return result.count;
+    };
+    const [result, all, pending_manual, graded, in_progress, released] = await Promise.all([
+      filtered(status).order('started_at', { ascending: true }).order('id', { ascending: true }).range(from, from + pageSize - 1),
+      count('all'), count('pending_manual'), count('graded'), count('in_progress'), count('released'),
+    ]);
+    const counts = { all, pending_manual, graded, in_progress, released, releasable: Math.max(0, graded - released) };
+    const now = new Date();
+    return {
+      page, pageSize, counts,
+      attempts: rows(assertDatabase(result, 'list studio exam attempts')).map((row) => {
+        const attempt = toSummary(row);
+        return {
+          attempt, review: reviewAccess(attempt, record(row.review_policy) ?? {}, now),
+          eventCount: relatedCount(row, 'integrity_events'),
+          learnerName: profileNameOf(row),
+        };
+      }),
+    };
+  }
+
+  /** Release is always scoped to the entire selected school and exam version, across pages. */
+  async listReleaseAttempts(itemId: string, courseVersionId: string, branchId: string) {
+    const attempts: ExamAttemptRecord[] = [];
+    const pageSize = 50;
+    for (;;) {
+      const result = await this.studioScope(itemId, courseVersionId, branchId, ATTEMPT_COLUMNS)
+        .order('id', { ascending: true }).range(attempts.length, attempts.length + pageSize - 1);
+      const page = rows(assertDatabase(result, 'list exam release attempts'));
+      attempts.push(...page.map((row) => toAttempt(row)));
+      if (page.length < pageSize) return attempts;
+    }
   }
 
   async insertAttempt(attempt: ExamAttemptRecord, attemptsAllowed: number) {

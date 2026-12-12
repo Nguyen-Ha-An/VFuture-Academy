@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api';
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_APP_URL: 'https://academy.example' } }));
 vi.mock('@/features/admin/context', () => ({
   getAdminContext: mocks.getAdminContext,
   assertSameOrigin: mocks.assertSameOrigin,
@@ -25,6 +27,8 @@ vi.mock('@/features/admin/management', () => ({
   managementWrite: mocks.managementWrite,
 }));
 
+import { POST as reissue } from '@/app/api/v1/admin/invitations/[invitationId]/reissue/route';
+import { GET as listInvitations } from '@/app/api/v1/admin/invitations/route';
 import { GET as listBranches, POST as createBranch } from '@/app/api/v1/studio/branches/route';
 import { PUT as updateBranch } from '@/app/api/v1/studio/branches/[branchId]/route';
 import { GET as searchUsers } from '@/app/api/v1/studio/users/route';
@@ -163,6 +167,49 @@ describe('legacy administration routes', () => {
 
     expect(response.status).toBe(403);
     expect(mocks.managementRead).not.toHaveBeenCalled();
+    expect(mocks.managementWrite).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Scoped invitation actions', () => {
+  const invitationId = '00000000-0000-4000-8000-000000000301';
+  const params = Promise.resolve({ invitationId });
+  const url = `http://localhost/api/v1/admin/invitations/${invitationId}/reissue?scope=branch%3Avinsmc`;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAdminContext.mockResolvedValue(branchContext);
+  });
+
+  it('resolves the invitation by id inside the active scope', async () => {
+    mocks.managementRead.mockResolvedValue([]);
+    const request = new Request(`http://localhost/api/v1/admin/invitations?invitationId=${invitationId}`);
+    const response = await listInvitations(request);
+    expect(response.status).toBe(200);
+    expect(mocks.assertRequestScope).toHaveBeenCalledWith(branchContext, request);
+    expect(mocks.managementRead).toHaveBeenCalledExactlyOnceWith(branchContext, 'invitationById', { invitationId });
+  });
+
+  it('uses one write with only a server-generated token hash and the selected id', async () => {
+    mocks.managementWrite.mockResolvedValue({ id: 'new-invitation' });
+    const request = new Request(url, { method: 'POST', body: '{"roleId":"school_admin","email":"other@example.test"}' });
+    const response = await reissue(request, { params });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    const { data } = await response.json();
+    expect(data.inviteUrl).toMatch(/^https:\/\/academy\.example\/invite\/[a-zA-Z0-9_-]{43}$/);
+    expect(data).not.toHaveProperty('tokenHash');
+    expect(mocks.assertSameOrigin).toHaveBeenCalledWith(request);
+    expect(mocks.assertRequestScope).toHaveBeenCalledWith(branchContext, request);
+    expect(mocks.managementWrite).toHaveBeenCalledExactlyOnceWith(branchContext, 'invitation.reissue', {
+      invitationId, tokenHash: createHash('sha256').update(data.inviteUrl.split('/').at(-1)).digest('hex'),
+    });
+  });
+
+  it('does not issue links after a change in scope or a cross-origin request', async () => {
+    mocks.assertRequestScope.mockImplementationOnce(() => { throw new ApiError(409, 'SCOPE_CHANGED', 'Reload'); });
+    expect((await reissue(new Request(url, { method: 'POST' }), { params })).status).toBe(409);
+    expect((await reissue(new Request(url, { method: 'POST', headers: { origin: 'https://other.example' } }), { params })).status).toBe(403);
     expect(mocks.managementWrite).not.toHaveBeenCalled();
   });
 });

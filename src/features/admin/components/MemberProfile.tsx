@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import "@/features/admin/ui/admin.css";
 import Link from "next/link";
 import { AccountControls } from "./AccountControls";
@@ -14,7 +15,7 @@ import {
 } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { BookOpen, ChevronLeft, FileCheck, School, ShieldCheck } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CanvasButton as Button, CanvasTextInput, CanvasSelect, CanvasTable, CanvasResponsive } from "@/features/canvas/ui";
@@ -30,11 +31,8 @@ import {
   DataCard,
   EmptyState,
   SectionCard,
-  StatCard,
-  StatGrid,
   StatusBadge,
   TimelineCard,
-  type StatCardProps,
 } from "@/features/staff-ui/components";
 import { StaffPageHeader } from "@/features/workspace/ui/StaffPageHeader";
 import type { AdminScope } from "@/lib/admin-scope";
@@ -42,6 +40,7 @@ import { routes } from "@/lib/routes";
 import {
   ConfirmationDialog,
   ErrorState,
+  ManagementRequestError,
   RequestStatus,
   responseData,
   scopedUrl,
@@ -100,6 +99,8 @@ export function MemberProfile({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const [status, setStatus] = useState("");
+  const [mutationError, setMutationError] = useState("");
+  const savingRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   const sequenceRef = useRef(0);
 
@@ -113,13 +114,13 @@ export function MemberProfile({
     try {
       const [member, nextOptions] = await Promise.all([
         responseData<MemberDetail>(
-          await fetch(
+          await staffFetch(
             urlFor(`/api/v1/admin/users/${encodeURIComponent(userId)}`),
             { signal: controller.signal },
           ),
         ),
         responseData<ManagementOptions>(
-          await fetch(urlFor("/api/v1/admin/options"), {
+          await staffFetch(urlFor("/api/v1/admin/options"), {
             signal: controller.signal,
           }),
         ),
@@ -150,24 +151,30 @@ export function MemberProfile({
     ).trim();
     if (!displayName) return;
     if (options?.azureAccountAdmin) {
-      if (saving) return;
+      if (savingRef.current) return;
+      savingRef.current = true;
       setSaving(true);
+      setStatus("");
+      setMutationError("");
       try {
-        await responseData(await fetch(urlFor(`/api/v1/admin/accounts/${encodeURIComponent(userId)}`), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: "edit", operationId: crypto.randomUUID(), displayName})}));
+        await responseData(await staffFetch(urlFor(`/api/v1/admin/accounts/${encodeURIComponent(userId)}`), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: "edit", operationId: crypto.randomUUID(), displayName})}));
         await load();
-      } catch { setStatus(t("error")); } finally { setSaving(false); }
+        setStatus(tm("saved"));
+      } catch { setMutationError(t("error")); } finally { savingRef.current = false; setSaving(false); }
       return;
     }
     await mutate({ action: "identity", displayName });
   }
 
   async function mutate(body: unknown) {
-    if (saving) return;
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setMutationError("");
     setSaving(true);
     setStatus("");
     try {
       await responseData<MemberDetail>(
-        await fetch(
+        await staffFetch(
           urlFor(`/api/v1/admin/users/${encodeURIComponent(userId)}`),
           {
             method: "PATCH",
@@ -182,14 +189,18 @@ export function MemberProfile({
         return;
       }
       await load();
-    } catch {
-      setStatus(t("error"));
+      setStatus(tm("saved"));
+    } catch (caught) {
+      setMutationError(caught instanceof ManagementRequestError && caught.code === "LAST_ADMIN" ? tm("lastAdmin") : t("error"));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   function queueMutation(title: string, description: string, body: unknown) {
+    setMutationError("");
+    setStatus("");
     setPending({ title, description, body });
   }
   if (loading && !detail)
@@ -224,21 +235,6 @@ export function MemberProfile({
   const learning = detail.actions.readLearning ? detail.learning : undefined;
   const submissions = detail.actions.readSubmissions ? detail.submissions : undefined;
   const history = detail.actions.readHistory ? (detail.history ?? []) : undefined;
-
-  // Snapshot counts straight from the detail read: no deltas, and a list the viewer may not
-  // read hides its card. Submissions arrive capped at the latest 100, so 100 reads "100+".
-  const statCards: (StatCardProps & { key: string })[] = [
-    { key: "schools", label: tp("schools"), value: detail.memberships.length, icon: School },
-    { key: "roles", label: tp("roles"), value: detail.assignments.length, icon: ShieldCheck },
-  ];
-  if (learning)
-    statCards.push({ key: "courses", label: tp("courses"), value: learning.length, icon: BookOpen });
-  if (submissions)
-    statCards.push(
-      submissions.length >= SUBMISSION_LIMIT
-        ? { key: "submissions", label: tp("submissions"), value: tp("atLeast", { count: SUBMISSION_LIMIT }), hint: tp("latestOnly"), icon: FileCheck }
-        : { key: "submissions", label: tp("submissions"), value: submissions.length, icon: FileCheck },
-    );
 
   const examResults = detail.examResults;
   const accountAction = detail.actions.suspendAccount && !azureBrowserIdentityEnabled() ? (
@@ -295,11 +291,8 @@ export function MemberProfile({
           </span>
         </div>
       </ProfileHeaderCard>
-      <StatGrid aria-label={tp("statsLabel")}>
-        {statCards.map(({ key, ...card }) => (
-          <StatCard key={key} {...card} />
-        ))}
-      </StatGrid>
+      {!pending && mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
+      {!pending && (status || saving) ? <RequestStatus>{saving ? t("loading") : status}</RequestStatus> : null}
       <Tabs defaultValue="information" className="gap-6">
         <TabsList
           variant="line"
@@ -312,9 +305,9 @@ export function MemberProfile({
         >
           <TabsTrigger value="information">{t("information")}</TabsTrigger>
           <TabsTrigger value="memberships">{t("schoolsRoles")}</TabsTrigger>
-          <TabsTrigger value="learning">{t("learning")}</TabsTrigger>
-          <TabsTrigger value="submissions">{t("submissionsResults")}</TabsTrigger>
-          <TabsTrigger value="history">{t("managementHistory")}</TabsTrigger>
+          {detail.actions.readLearning ? <TabsTrigger value="learning">{t("learning")}</TabsTrigger> : null}
+          {detail.actions.readSubmissions ? <TabsTrigger value="submissions">{t("submissionsResults")}</TabsTrigger> : null}
+          {detail.actions.readHistory ? <TabsTrigger value="history">{t("managementHistory")}</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="information" className="space-y-6">
           <SectionCard title={t("information")} columns={1}>
@@ -350,7 +343,7 @@ export function MemberProfile({
                   </Button>
                 }
               >
-                <div className="max-w-md"><CanvasTextInput label={t("displayName")} name="displayName" defaultValue={detail.displayName} required /></div>
+                <div className="max-w-md"><CanvasTextInput label={t("displayName")} name="displayName" key={detail.displayName} maxLength={160} defaultValue={detail.displayName} required /></div>
               </SectionCard>
             </form>
           ) : null}
@@ -358,7 +351,7 @@ export function MemberProfile({
           {accountAction ? <div className="border-t border-border pt-4">{accountAction}</div> : null}
         </TabsContent>
         <TabsContent value="memberships" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-2 [overflow-wrap:anywhere]">
             <SectionCard title={t("schoolsRoles")} columns={1}>
               <ul className="divide-y divide-border">
                 {detail.memberships.map((membership) => (
@@ -402,9 +395,9 @@ export function MemberProfile({
                   size="sm"
                   onClick={() =>
                     queueMutation(
-                      `${t("revoke")} ${assignment.roleName}`,
+                      `${t("revoke")} ${roleName(assignment.roleId, assignment.roleName)}`,
                       t("revokeSummary", {
-                        role: assignment.roleName,
+                        role: roleName(assignment.roleId, assignment.roleName),
                         scope: scopeLabel(assignment.scope, branches),
                       }),
                       {
@@ -419,7 +412,7 @@ export function MemberProfile({
                     )
                   }
                 >
-                  {t("revoke")} {assignment.roleName}
+                  {t("revoke")} {roleName(assignment.roleId, assignment.roleName)}
                 </Button>
               ))}
             </div>
@@ -428,7 +421,7 @@ export function MemberProfile({
             <label className="grid max-w-sm gap-1.5 text-sm font-medium leading-normal">
               {t("transfer")}
               <NativeSelect
-                defaultValue={selectedBranch}
+                value={selectedBranch}
                 aria-label={t("transfer")}
                 wrapperClassName="w-full"
                 onChange={(event) =>
@@ -494,6 +487,7 @@ export function MemberProfile({
           ) : null}
           {canAssignRoles ? (
             <RoleAssignment
+              key={selectedBranch}
               detail={detail}
               options={options!}
               onQueue={queueMutation}
@@ -565,7 +559,7 @@ export function MemberProfile({
           </DataCard>
         </TabsContent>
         <TabsContent value="submissions" className="space-y-6">
-          <DataCard title={t("assignmentResults")}>
+          <DataCard title={t("assignmentResults")} description={submissions && submissions.length >= SUBMISSION_LIMIT ? tp("latestOnly") : undefined}>
             {submissions?.length ? (
               <CanvasResponsive query={{ narrow: { maxWidth: "40rem" }, wide: { minWidth: "40.01rem" } }}
                 props={{ narrow: { layout: "stacked" }, wide: { layout: "fixed" } }}>
@@ -679,16 +673,18 @@ export function MemberProfile({
           />
         </TabsContent>
       </Tabs>
-      <RequestStatus>{status}</RequestStatus>
       <ConfirmationDialog
+        busy={saving}
         open={pending !== null}
         title={pending?.title ?? t("confirmChange")}
         description={pending?.description ?? ""}
-        onCancel={() => setPending(null)}
+        onCancel={() => { setPending(null); setMutationError(""); }}
         onConfirm={() => {
           if (pending) void mutate(pending.body);
         }}
-      />
+      >
+        {mutationError ? <p role="alert" className="text-sm text-destructive">{mutationError}</p> : null}
+      </ConfirmationDialog>
     </section>
   );
 }
@@ -757,6 +753,9 @@ function RoleAssignment({
     : options.scope.kind === "branch"
       ? options.scope.branchId
       : branchId || null;
+  const alreadyAssigned = detail.assignments.some((assignment) =>
+    assignment.roleId === roleId && (assignment.scope.kind === "branch" ? assignment.scope.branchId : null) === assignmentBranchId,
+  );
   const assignmentScopeLabel = assignmentBranchId
     ? (options.branches.find((branch) => branch.id === assignmentBranchId)
         ?.name ?? assignmentBranchId)
@@ -764,7 +763,7 @@ function RoleAssignment({
   return (
     <section className="grid gap-3 rounded-lg border border-border bg-card p-6 md:grid-cols-[1fr_1fr_auto] md:items-end">
       <CanvasSelect label={t("role")} value={roleId}
-        options={[{ value: "", label: tm("chooseRole") }, ...options.roles.map((candidate) => ({
+        options={[{ value: "", label: tm("chooseRole") }, ...options.roles.filter((candidate) => !candidate.id.startsWith("legacy")).map((candidate) => ({
           value: candidate.id,
           label: candidate.builtIn ? roleName(candidate.id, candidate.name) : candidate.name,
         }))]}
@@ -775,14 +774,14 @@ function RoleAssignment({
           else if (options.scope.kind === "branch") setBranchId(options.scope.branchId);
         }} />
       <CanvasSelect label={t("school")} value={assignmentBranchId ?? ""}
-        options={[{ value: "", label: t("central") }, ...options.branches.map((branch) => ({ value: branch.id, label: branch.name }))]}
+        options={[{ value: "", label: t("central") }, ...detail.memberships.map((membership) => ({ value: membership.branchId, label: membership.branchName }))]}
         onChange={setBranchId} disabled={isCentralRole || options.scope.kind === "branch"} />
       <Button
         onClick={() =>
           role &&
           onQueue(
-            `${t("role")}: ${role.name}`,
-            t("grantSummary", { role: role.name, scope: assignmentScopeLabel }),
+            `${t("role")}: ${roleName(role.id, role.name)}`,
+            t("grantSummary", { role: roleName(role.id, role.name), scope: assignmentScopeLabel }),
             {
               action: "role",
               roleId,
@@ -791,7 +790,7 @@ function RoleAssignment({
             },
           )
         }
-        disabled={!role || (!isCentralRole && !assignmentBranchId)}
+        disabled={!role || alreadyAssigned || (!isCentralRole && !detail.memberships.some(({ branchId }) => branchId === assignmentBranchId))}
       >
         {t("confirm")}
       </Button>

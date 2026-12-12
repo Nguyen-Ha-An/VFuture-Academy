@@ -19,10 +19,16 @@ export type ApiEnvelope<T> = {
   error?: { message?: string; code?: string };
 };
 
+export class ManagementRequestError extends Error {
+  constructor(readonly code?: string, message?: string) {
+    super(message ?? "request_failed");
+  }
+}
+
 export async function responseData<T>(response: Response): Promise<T> {
   const body = (await response.json()) as ApiEnvelope<T>;
   if (!response.ok || body.data === undefined)
-    throw new Error(body.error?.message ?? "request_failed");
+    throw new ManagementRequestError(body.error?.code, body.error?.message);
   return body.data;
 }
 
@@ -75,6 +81,7 @@ export function ConfirmationDialog({
   open,
   title,
   description,
+  busy = false,
   confirmLabel,
   onConfirm,
   onCancel,
@@ -83,6 +90,7 @@ export function ConfirmationDialog({
   open: boolean;
   title: string;
   description: string;
+  busy?: boolean;
   confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
@@ -93,25 +101,26 @@ export function ConfirmationDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onCancel();
+        if (!next && !busy) onCancel();
       }}
     >
       <DialogPortal>
         <DialogOverlay className="fixed inset-0 z-50 bg-foreground/20" />
-        <DialogContent className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-6">
+        <DialogContent className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-6">
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           <DialogDescription className="mt-2 text-sm text-muted-foreground">
             {description}
           </DialogDescription>
           {children ? <div className="mt-4">{children}</div> : null}
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
             <Button
               className="bg-secondary text-secondary-foreground hover:bg-secondary/80"
+              disabled={busy}
               onClick={onCancel}
             >
               {t("cancel")}
             </Button>
-            <Button onClick={onConfirm}>{confirmLabel ?? t("confirm")}</Button>
+            <Button disabled={busy} onClick={onConfirm}>{busy ? t("loading") : confirmLabel ?? t("confirm")}</Button>
           </div>
         </DialogContent>
       </DialogPortal>

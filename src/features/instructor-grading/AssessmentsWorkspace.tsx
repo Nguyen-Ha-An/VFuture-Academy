@@ -40,10 +40,13 @@ export function AssessmentsWorkspace(props: Props) {
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, [props.canGrade]);
 
-  const commit = (nextTab: AssessmentTab, nextCourse = course) => {
+  const commit = (nextTab: AssessmentTab, nextCourse = new URLSearchParams(window.location.search).get('courseId') ?? '') => {
     setTab(nextTab);
     setCourse(nextCourse);
     const query = new URLSearchParams(window.location.search);
+    if (query.get('courseId') !== nextCourse) {
+      for (const key of ['courseVersionId', 'itemId', 'exam', 'examStatus', 'examPage']) query.delete(key);
+    }
     query.set('tab', nextTab);
     if (nextCourse) query.set('courseId', nextCourse);
     else query.delete('courseId');
@@ -60,7 +63,7 @@ export function AssessmentsWorkspace(props: Props) {
       description={vi ? 'Xem bài đánh giá theo khóa học và phiên bản, mở bài nộp để chấm hoặc công bố kết quả.' : 'Browse assessments by course and version, open submissions for grading, or release results.'}
     />
     <CanvasTabs screenReaderLabel={vi ? 'Loại bài đánh giá' : 'Assessment type'} onRequestTabChange={(_event, data) => commit(tabs[data.index])}>
-      <CanvasTabs.Panel renderTitle={vi ? 'Bài thi' : 'Exams'} isSelected={tab === 'exams'} padding="none"><div className="pt-5"><ExamsWorkspace {...props} embedded /></div></CanvasTabs.Panel>
+      <CanvasTabs.Panel renderTitle={vi ? 'Bài thi' : 'Exams'} isSelected={tab === 'exams'} padding="none"><div className="pt-5">{tab === 'exams' ? <ExamsWorkspace {...props} embedded /> : null}</div></CanvasTabs.Panel>
       {props.canGrade ? <CanvasTabs.Panel renderTitle={vi ? 'Bài tập' : 'Assignments'} isSelected={tab === 'assignments'} padding="none"><div className="pt-5"><DataCard
         title={vi ? 'Danh sách bài tập' : 'Assignment list'}
         description={<>
@@ -93,10 +96,11 @@ export function AssessmentsWorkspace(props: Props) {
             { key: 'course', label: vi ? 'Khóa học' : 'Course', render: (item) => item.courseTitle },
             { key: 'rubric', label: 'Rubric', render: (item) => {
               const count = item.rubric.criteria.length;
+              if (!count) return vi ? 'Chỉ phản hồi và quyết định' : 'Feedback and decision only';
               const max = item.rubric.criteria.reduce((total, criterion) => total + criterion.maxPoints, 0);
               return vi ? `${count} tiêu chí · ${max} điểm` : `${count} ${count === 1 ? 'criterion' : 'criteria'} · ${max} ${max === 1 ? 'point' : 'points'}`;
             } },
-            { key: 'action', label: vi ? 'Thao tác' : 'Action', render: (item) => <Button size="sm" variant="outline" aria-label={vi ? 'Xem bài nộp · mọi phiên bản' : 'View submissions · all versions'} href={routes.grading.queue({ tab: 'assignments', courseId: item.courseId, assignmentId: item.assignmentId, ...(props.branches.length === 1 ? { branchId: props.branches[0].id } : {}), back: routes.grading.assessments() })}>
+            { key: 'action', label: vi ? 'Thao tác' : 'Action', render: (item) => <Button size="sm" variant="outline" aria-label={vi ? 'Xem bài nộp · mọi phiên bản' : 'View submissions · all versions'} href={routes.grading.queue({ tab: 'assignments', courseId: item.courseId, assignmentId: item.assignmentId, ...(props.branches.length === 1 ? { branchId: props.branches[0].id } : {}), back: routes.grading.assessments({ tab: 'assignments', ...(course ? { courseId: course } : {}) }) })}>
               <span>{vi ? 'Xem bài nộp' : 'View submissions'}<span className="block text-xs font-normal">{vi ? 'Mọi phiên bản' : 'All versions'}</span></span>
             </Button> },
           ]}

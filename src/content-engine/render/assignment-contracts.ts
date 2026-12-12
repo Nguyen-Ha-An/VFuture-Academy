@@ -71,9 +71,10 @@ export type LearnerReleasedGrade = {
   released: true;
   decision: 'approved' | 'changes_requested';
   rubricScores: Record<string, number>;
-  totalPoints: number;
-  maxPoints: number;
-  passed: boolean;
+  /** A feedback-only decision carries no score or pass/fail outcome. */
+  totalPoints: number | null;
+  maxPoints: number | null;
+  passed: boolean | null;
   feedback: string | { vi?: string; en?: string };
   gradedAt: string;
 };

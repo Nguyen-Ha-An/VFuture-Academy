@@ -30,6 +30,7 @@ import { submissionAuditSnapshot } from './audit-snapshot';
 import { allowedSubmissionUrl } from './constraints';
 import {
   assignmentId,
+  compareAssignmentTimestamps,
   QUEUE_STATUS_FILTERS,
   type QueueStatusFilter,
   type AssignmentAction,
@@ -177,6 +178,8 @@ const LocalizedFeedbackSchema = z.object({
 }).strict().refine(({ vi, en }) => vi !== undefined || en !== undefined, 'Feedback needs vi or en');
 
 export const GradeSubmissionSchema = z.object({
+  // Missing means the caller has never seen a saved grade. Never overwrite a draft blind.
+  expectedGradedAt: z.string().datetime({ offset: true }).nullable().optional(),
   rubricScores: z.record(z.string().min(1).max(64), z.number().finite().min(0)),
   feedback: z.union([z.string().max(20_000), LocalizedFeedbackSchema]),
   decision: z.enum(['approved', 'changes_requested']),
@@ -305,11 +308,13 @@ function pathForOwnedAsset(userId: string, path: unknown): boolean {
   return path.split('/').every((segment) => segment !== '.' && segment !== '..');
 }
 
-function assignmentRubric(grading: GradingItem, assignmentId: string): Rubric | null {
+export function assignmentRubric(grading: GradingItem, assignmentId: string): Rubric | null {
   const raw = grading.rubrics[assignmentId];
-  if (raw === undefined) return null;
+  if (raw == null) return null;
   const parsed = RubricSchema.safeParse(raw);
-  if (!parsed.success) throw new ApiError(500, 'SUBMISSION_CONFIG_INVALID', 'Assignment grading configuration is invalid');
+  if (!parsed.success || new Set(parsed.data.criteria.map(({ id }) => id)).size !== parsed.data.criteria.length) {
+    throw new ApiError(500, 'SUBMISSION_CONFIG_INVALID', 'Assignment grading configuration is invalid');
+  }
   return parsed.data;
 }
 
@@ -391,9 +396,10 @@ function parsedGrade(value: unknown): SubmissionQueueGrade | null {
     rubricScores,
     feedback: typeof feedback === 'string' ? feedback : feedback.data,
     decision: grade.decision,
-    passed: grade.passed,
-    totalPoints,
-    maxPoints,
+    // The legacy table requires non-null numeric fields, including for decisions without a rubric.
+    passed: maxPoints > 0 ? grade.passed : null,
+    totalPoints: maxPoints > 0 ? totalPoints : null,
+    maxPoints: maxPoints > 0 ? maxPoints : null,
     gradedAt,
     released: grade.released,
   };
@@ -1097,7 +1103,7 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
     return { items, nextCursor };
   }
 
-  async function grade(actor: Actor, submissionId: string, rawInput: GradeSubmissionInput) {
+  async function grade(actor: Actor, submissionId: string, rawInput: GradeSubmissionInput, requestedBranch?: string) {
     const input = GradeSubmissionSchema.parse(rawInput);
     const submissionResult = await database.from('assignment_submissions')
       .select('id,user_id,course_version_id,item_id,block_id,attempt_no,payload,status,submitted_at,due_at_snapshot,late,branch_id,branch_scope_known,profiles!inner(display_name,handle),submission_files(asset_id,name,size_bytes,mime),grades(rubric_scores,total_points,max_points,feedback,decision,passed,graded_at,released)')
@@ -1109,7 +1115,7 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
     const initialQueueSubmission = queueSubmission(submissionResult.data);
     if (!initialQueueSubmission) databaseFailure('Assignment submission returned an invalid record');
     const branchId = initialQueueSubmission.branchId;
-    if (branchId === undefined || !canGradeSubmissionBranch(actor, branchId)) {
+    if ((requestedBranch !== undefined && requestedBranch !== branchId) || !canGradeSubmissionBranch(actor, branchId)) {
       throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
     }
 
@@ -1140,10 +1146,19 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
       .eq('submission_id', submissionId)
       .maybeSingle();
     if (existingResult.error) databaseFailure('Unable to load existing grade');
-    if (submission.status === 'approved' && record(existingResult.data)?.released === true) {
-      throw new ApiError(409, 'GRADE_RELEASED', 'A released approved grade cannot be changed');
+    const existing = record(existingResult.data);
+    if (existing?.released === true) {
+      throw new ApiError(409, 'GRADE_RELEASED', 'A released grade cannot be changed');
     }
 
+    const expected = input.expectedGradedAt ?? null;
+    const previous = stringValue(existing?.graded_at);
+    const revisionMatches = existing
+      ? previous && expected && compareAssignmentTimestamps(previous, expected) === 0
+      : expected === null;
+    if (!revisionMatches) {
+      throw new ApiError(409, 'STALE_GRADE', 'The grading draft has changed. Reload before saving again.');
+    }
     const rubric = assignmentRubric(grading, assignmentId);
     const criteria = rubric?.criteria ?? [];
     const criterionIds = new Set(criteria.map(({ id }) => id));
@@ -1173,20 +1188,21 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
     const totalPoints = round2(criteria.reduce((total, criterion) =>
       total + (input.rubricScores[criterion.id] ?? 0), 0));
     const maxPoints = round2(criteria.reduce((total, criterion) => total + criterion.maxPoints, 0));
-    const passed = settings.passPoints !== undefined && totalPoints >= settings.passPoints;
+    const passed = maxPoints > 0 && settings.passPoints !== undefined && totalPoints >= settings.passPoints;
     const decision = input.decision;
     const status: LearnerSubmissionStatus = input.release ? decision : 'in_review';
-    const gradedAt = now().toISOString();
+    // A save in the same millisecond still needs a distinct revision for the next edit.
+    const gradedAt = new Date(Math.max(now().getTime(), previous ? Date.parse(previous) + 1 : 0)).toISOString();
     const gradeSummary = {
       submissionId,
       status,
-      totalPoints,
-      maxPoints,
+      totalPoints: maxPoints > 0 ? totalPoints : null,
+      maxPoints: maxPoints > 0 ? maxPoints : null,
       decision,
-      passed,
+      passed: maxPoints > 0 ? passed : null,
       released: input.release,
     };
-    const auditBefore = { status: submission.status, grade: existingResult.data };
+    const auditBefore = { status: submission.status, grade: existingResult.data, expectedGradedAt: previous };
     const auditAfter = { ...gradeSummary, rubricScores: input.rubricScores, feedback: input.feedback };
     const gradeResult = await database.rpc('grade_assignment_submission_guarded', {
       p_submission_id: submissionId,
@@ -1201,21 +1217,27 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
       p_passed: passed,
       p_graded_at: gradedAt,
       p_released: input.release,
-      p_audit_before: submissionAuditSnapshot(auditBefore),
+      // Stamp the trusted database revision after scrubbing, since timestamps can include long fractional seconds.
+      p_audit_before: { ...record(submissionAuditSnapshot(auditBefore)), expectedGradedAt: previous },
       p_audit_after: submissionAuditSnapshot(auditAfter),
     });
     if (gradeResult.error) {
       if (record(gradeResult.error)?.code === '42501') throw new ApiError(403, 'FORBIDDEN', 'Permission denied');
       if (isNamedDatabaseError(gradeResult.error, 'GRADE_RELEASED')) {
-        throw new ApiError(409, 'GRADE_RELEASED', 'A released approved grade cannot be changed');
+        throw new ApiError(409, 'GRADE_RELEASED', 'A released grade cannot be changed');
+      }
+      if (isNamedDatabaseError(gradeResult.error, 'STALE_GRADE')) {
+        throw new ApiError(409, 'STALE_GRADE', 'The grading draft has changed. Reload before saving again.');
       }
       if (isNamedDatabaseError(gradeResult.error, 'STALE_SUBMISSION')) {
         throw new ApiError(409, 'STALE_SUBMISSION', 'A newer assignment revision must be graded instead');
       }
       databaseFailure('Unable to save assignment grade');
     }
-    const becameReleasedApproved = record(gradeResult.data)?.became_released_approved;
-    if (typeof becameReleasedApproved !== 'boolean') {
+    const transition = record(gradeResult.data);
+    const becameReleasedApproved = transition?.became_released_approved;
+    if (transition?.id !== submissionId || transition.status !== status
+      || becameReleasedApproved !== (input.release && decision === 'approved')) {
       databaseFailure('Assignment grade returned an invalid transition');
     }
 
@@ -1255,6 +1277,7 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
     }
     await runPostCommitEffects(effects, { submissionId, courseId });
 
+    // Return exactly this confirmed write. A second read could return somebody else's later draft.
     const committedSubmission: SubmissionQueueSubmission = {
       ...initialQueueSubmission,
       status,
@@ -1262,34 +1285,14 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
         rubricScores: input.rubricScores,
         feedback: input.feedback,
         decision,
-        passed,
-        totalPoints,
-        maxPoints,
+        passed: gradeSummary.passed,
+        totalPoints: gradeSummary.totalPoints,
+        maxPoints: gradeSummary.maxPoints,
         gradedAt,
         released: input.release,
       },
     };
-    const refreshedResult = await database.from('assignment_submissions')
-      .select('id,user_id,course_version_id,item_id,block_id,attempt_no,payload,status,submitted_at,due_at_snapshot,late,branch_id,branch_scope_known,profiles!inner(display_name,handle),submission_files(asset_id,name,size_bytes,mime),grades(rubric_scores,total_points,max_points,feedback,decision,passed,graded_at,released)')
-      .eq('id', submissionId)
-      .maybeSingle();
-    if (refreshedResult.error) {
-      const correlationId = randomUUID();
-      console.error(`[submission-refresh:${correlationId}] Committed grade reload failed`, {
-        submissionId,
-        error: 'Assignment grade could not be reloaded',
-      });
-      return { submission: committedSubmission };
-    }
-    const refreshed = queueSubmission(refreshedResult.data);
-    if (!refreshed) {
-      const correlationId = randomUUID();
-      console.error(`[submission-refresh:${correlationId}] Committed grade reload returned an invalid record`, {
-        submissionId,
-      });
-      return { submission: committedSubmission };
-    }
-    return { submission: refreshed };
+    return { submission: committedSubmission };
   }
 
   return {
@@ -1349,6 +1352,6 @@ export async function queue(actor: Actor, filter: SubmissionQueueFilter) {
   return productionService().queue(actor, filter);
 }
 
-export async function grade(actor: Actor, submissionId: string, input: GradeSubmissionInput) {
-  return productionService().grade(actor, submissionId, input);
+export async function grade(actor: Actor, submissionId: string, input: GradeSubmissionInput, requestedBranch?: string) {
+  return productionService().grade(actor, submissionId, input, requestedBranch);
 }

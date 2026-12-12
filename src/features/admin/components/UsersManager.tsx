@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 
@@ -56,7 +57,7 @@ export function UsersManager({
     const params = new URLSearchParams({ query: filters.query, page: String(nextPage), pageSize: '20' });
     if (filters.branchId) params.set('branchId', filters.branchId);
     try {
-      const result = await responseData<UserSearchResult>(await fetch(`/api/v1/studio/users?${params}`));
+      const result = await responseData<UserSearchResult>(await staffFetch(`/api/v1/studio/users?${params}`));
       if (searchGenerationRef.current !== generation) return;
       setUsers(result.items);
       setPage(result.page);
@@ -95,7 +96,7 @@ export function UsersManager({
     setMutationKey(key);
     setStatus(t('saving'));
     try {
-      replaceUser(await responseData<AdminUser>(await fetch(`/api/v1/studio/users/${encodeURIComponent(user.id)}/branch`, {
+      replaceUser(await responseData<AdminUser>(await staffFetch(`/api/v1/studio/users/${encodeURIComponent(user.id)}/branch`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ branchId: nextBranch }),
@@ -121,7 +122,7 @@ export function UsersManager({
     setMutationKey(key);
     setStatus(t('saving'));
     try {
-      replaceUser(await responseData<AdminUser>(await fetch(`/api/v1/studio/users/${encodeURIComponent(user.id)}/roles`, {
+      replaceUser(await responseData<AdminUser>(await staffFetch(`/api/v1/studio/users/${encodeURIComponent(user.id)}/roles`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role, branchId: roleBranch, enabled: submitter?.value === 'true' }),

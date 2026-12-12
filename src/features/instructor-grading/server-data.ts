@@ -287,6 +287,17 @@ export async function loadInstructorPageData(
         if (versionPage) query = query.in('course_version_id', versionPage);
         return query.order('course_version_id').order('id') as unknown as PagedQuery;
       }, 'Instructor grading enrollments could not be loaded'));
+      // A course upgrade can move the final enrollment away from an exam
+      // whose legacy results still need review or release.
+      if (permissions.some(p => p === 'exam.release' || p === 'submission.grade')) {
+        enrollmentRows.push(...await loadPagedRows(() => {
+          let query = database.from('exam_attempts').select('id,course_version_id')
+            .in('status', ['pending_manual', 'graded']).eq('branch_scope_known', true);
+          if (branchId) query = query.eq('branch_id', branchId);
+          if (versionPage) query = query.in('course_version_id', versionPage);
+          return query.order('course_version_id').order('id') as unknown as PagedQuery;
+        }, 'Historical exam versions could not be loaded'));
+      }
     }
   };
   if (all) await readEnrollments(null);

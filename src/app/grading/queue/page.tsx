@@ -1,37 +1,33 @@
-import { getLocale } from "next-intl/server";
-import { forbidden } from "next/navigation";
-import { resolveCourseTitle, resolveItemTitle, versionTitles } from "@/features/grading/titles";
-import { GradingOperations } from "@/features/instructor-grading/GradingOperations";
-import type { QueueTitles } from "@/features/instructor-grading/SubmissionsWorkspace";
-import { instructorBranchScope, loadInstructorPageData } from "@/features/instructor-grading/server-data";
-import { gradingPageContext } from "@/features/workspace/context";
-import { can } from "@/lib/permissions";
+import { forbidden } from 'next/navigation';
+import { parseGradingQueueFilter } from '@/features/grading/queue';
+import { GradingOperations } from '@/features/instructor-grading/GradingOperations';
+import { safeInternalHref } from '@/features/instructor-grading/safe-url';
+import { gradingPageContext } from '@/features/workspace/context';
+import { scopeKey } from '@/lib/admin-scope';
+import { can } from '@/lib/permissions';
 
-export default async function GradingQueuePage() {
-  const [context, locale] = await Promise.all([gradingPageContext(), getLocale()]);
-  if (!can(context.actor, "submission.grade", context.scope)) forbidden();
-  const scope = context.scope.kind === "branch"
-    ? { global: false, branchIds: [context.scope.branchId] }
-    : instructorBranchScope(context.actor, "submission.grade");
-  if (!scope.global && scope.branchIds.length === 0) forbidden();
-  const { branches, metadata } = await loadInstructorPageData(locale, scope, context.actor, ['submission.grade']);
-  // Only assignment and exam items are ever labelled here; lessons never reach the client.
-  const gradedItems = [...metadata.assignments, ...metadata.exams];
-  const titles = await queueTitles(
-    gradedItems.map((entry) => entry.courseVersionId),
-    new Set(gradedItems.map((entry) => `${entry.courseVersionId.toLowerCase()}:${entry.itemId}`)),
-    locale === "en" ? "en" : "vi",
-  );
-  return <GradingOperations branches={branches} courses={metadata.courses} assignments={metadata.assignments} exams={metadata.exams} gradingBranchIds={scope.global ? null : scope.branchIds} titles={titles} />;
-}
+type Search = Record<string, string | string[] | undefined>;
 
-/** Localized course and item titles per course version (titles.ts), so queue rows never show raw ids. */
-async function queueTitles(versionIds: string[], gradedItems: ReadonlySet<string>, locale: "vi" | "en"): Promise<QueueTitles> {
-  const map = await versionTitles(versionIds);
-  return Object.fromEntries([...map].map(([versionId, entry]) => [versionId, {
-    courseTitle: resolveCourseTitle(map, versionId, locale, entry.courseId),
-    items: Object.fromEntries([...entry.items.keys()]
-      .filter((itemId) => gradedItems.has(`${versionId.toLowerCase()}:${itemId}`))
-      .map((itemId) => [itemId, resolveItemTitle(map, versionId, itemId, locale)])),
-  }]));
+export default async function GradingQueuePage({ searchParams }: { searchParams?: Promise<Search> }) {
+  const context = await gradingPageContext();
+  if (!can(context.actor, 'submission.grade', context.scope)) forbidden();
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams ?? {})) {
+    for (const entry of Array.isArray(value) ? value : [value]) if (entry) params.append(key, entry);
+  }
+  const fixedSchool = context.scope.kind === 'branch' ? context.scope.branchId : undefined;
+  let filter;
+  try {
+    filter = parseGradingQueueFilter(params);
+  } catch {
+    filter = null;
+  }
+  if (fixedSchool && filter?.branchId && filter.branchId !== fixedSchool) forbidden();
+  const scope = scopeKey(context.scope);
+  const back = safeInternalHref(params.get('back'));
+  return <GradingOperations
+    key={JSON.stringify([context.actor.userId, scope, filter, back])}
+    actorId={context.actor.userId} scope={scope} filter={filter} back={back}
+    fixedSchool={fixedSchool ? { id: fixedSchool, name: context.branches.find(branch => branch.id === fixedSchool)?.name } : undefined}
+  />;
 }

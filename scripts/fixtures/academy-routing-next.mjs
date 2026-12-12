@@ -113,7 +113,7 @@ try{
   try{if((await control.query('show listen_addresses')).rows[0].listen_addresses!=='')throw new Error('Database must be socket-only');await control.query(`create database ${FIXTURE_DATABASE}`);}finally{await control.end();}
   db=createStudioFixtureClient({...pgConfig,database:FIXTURE_DATABASE});await db.connect();
   if(!/^17\d{4}$/.test((await db.query("select current_setting('server_version_num') as version")).rows[0].version))throw new Error('Native PostgreSQL17 required');
-  const schema=buildAzureSchema();if(schema.receipt.migrations.length!==53)throw new Error('Current complete53migration schema required');await db.query(schema.sql);
+  const schema=buildAzureSchema();if(schema.receipt.migrations.length!==74)throw new Error('Complete 74-migration staff schema required');await db.query(schema.sql);
   const password=randomBytes(32).toString('base64url');await db.query(`alter role academy_authenticator login password '${password}'`);
   const seeded=await seedRoutingDatabase(db,{repository,runtime,production});
   const quizUploadFixture=await seedQuizUploadFixture(db,{repository,runtime,ownerId:seeded.actors.owner.userId,learnerId:seeded.actors.learner.userId});

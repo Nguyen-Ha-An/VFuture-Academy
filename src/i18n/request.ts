@@ -16,6 +16,7 @@ export default getRequestConfig(async () => {
 
   return {
     locale,
+    timeZone: 'Asia/Ho_Chi_Minh',
     messages: withStaffUiMessages(withBenchMessages((await import(`../messages/${locale}.json`)).default, locale), locale),
   };
 });

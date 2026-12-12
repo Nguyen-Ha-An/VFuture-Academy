@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
   const assets = [
@@ -31,8 +31,9 @@ vi.mock('@/features/admin/content-review-production', () => ({
 import StudioMediaPage from '@/app/studio/media/page';
 
 describe('Studio media page queries', () => {
+  beforeEach(() => vi.clearAllMocks());
   it('loads usages for every asset in one batch', async () => {
-    await StudioMediaPage();
+    await StudioMediaPage({});
 
     expect(mocks.requirePermission).toHaveBeenCalledTimes(1);
     expect(mocks.service.listAssets).toHaveBeenCalledTimes(1);
@@ -40,4 +41,11 @@ describe('Studio media page queries', () => {
     expect(mocks.service.usagesForAssets).toHaveBeenCalledWith(mocks.assets.map((asset) => asset.id));
     expect(mocks.service.usages).not.toHaveBeenCalled();
   });
+});
+
+it('only resolves media destinations from the authorized list', async () => {
+  const found = await StudioMediaPage({ searchParams: Promise.resolve({ id: 'asset_SECOND' }) });
+  expect(found.props.initialAssetId).toBe('asset_SECOND');
+  const missing = await StudioMediaPage({ searchParams: Promise.resolve({ id: 'foreign' }) });
+  expect(missing.props.initialAssetId).toBeUndefined();
 });

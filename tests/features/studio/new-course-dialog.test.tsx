@@ -14,13 +14,19 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { NewCourseDialog } from '@/features/studio/ui/NewCourseDialog';
+import type { CourseCreationTarget } from '@/features/studio/course-creation';
 
-function renderDialog() {
+function renderDialog(creationTarget?: CourseCreationTarget) {
   return render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <NewCourseDialog />
+      <NewCourseDialog creationTarget={creationTarget} />
     </NextIntlClientProvider>,
   );
+}
+
+async function chooseGlobalAudience(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('combobox', { name: 'Who can learn?' }));
+  await user.click(screen.getByRole('option', { name: 'All Academy learners' }));
 }
 
 describe('NewCourseDialog', () => {
@@ -51,6 +57,8 @@ describe('NewCourseDialog', () => {
     await user.click(screen.getByRole('button', { name: 'New course' }));
     await user.type(screen.getByLabelText('Course ID'), 'a');
     await user.type(screen.getByLabelText('Vietnamese title'), 'Khoá học');
+    expect(screen.getByRole('button', { name: 'Create course' })).toBeDisabled();
+    await chooseGlobalAudience(user);
     await user.click(screen.getByRole('button', { name: 'Create course' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -62,7 +70,26 @@ describe('NewCourseDialog', () => {
         defaultLanguage: 'vi',
         pathway: 'core-future-skills',
         level: 'foundation',
+        access: { scope: 'global' },
       }),
+    }));
+  });
+
+  it('shows a fixed school audience and binds submission to the visible scope', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+    const user = userEvent.setup();
+    renderDialog({ actorId: 'editor', scope: 'branch:school-a', school: { id: 'school-a', name: 'School A' }, schools: [] });
+
+    await user.click(screen.getByRole('button', { name: 'New course' }));
+    expect(screen.getByText('School A only')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Who can learn?' })).toBeNull();
+    await user.type(screen.getByLabelText('Course ID'), 'school-draft');
+    await user.type(screen.getByLabelText('Vietnamese title'), 'Khoá học');
+    await user.click(screen.getByRole('button', { name: 'Create course' }));
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/studio/courses?actorId=editor&scope=branch%3Aschool-a', expect.objectContaining({
+      body: expect.stringContaining('"access":{"scope":"branches","branchIds":["school-a"]}'),
     }));
   });
 
@@ -97,6 +124,7 @@ describe('NewCourseDialog', () => {
     await user.click(screen.getByRole('option', { name: en.studio.courses.pathwayOptions['research-innovation'] }));
     await user.click(screen.getByRole('combobox', { name: 'Level' }));
     await user.click(screen.getByRole('option', { name: en.studio.courses.levelOptions.specialization }));
+    await chooseGlobalAudience(user);
     await user.click(screen.getByRole('button', { name: 'Create course' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -109,6 +137,7 @@ describe('NewCourseDialog', () => {
         defaultLanguage: 'en',
         pathway: 'research-innovation',
         level: 'specialization',
+        access: { scope: 'global' },
       }),
     }));
     expect(mocks.push).toHaveBeenCalledWith('/studio/courses/future-thinking');
@@ -124,6 +153,7 @@ describe('NewCourseDialog', () => {
     await user.type(screen.getByLabelText('Course ID'), 'existing-course');
     await user.type(screen.getByLabelText('Vietnamese title'), 'Khóa học được giữ lại');
     await user.type(screen.getByLabelText('English title'), 'Retained course');
+    await chooseGlobalAudience(user);
     await user.click(screen.getByRole('button', { name: 'Create course' }));
     expect(screen.getByLabelText('Course ID')).toBeDisabled();
     expect(screen.getByLabelText('English title')).toBeDisabled();
@@ -138,7 +168,7 @@ describe('NewCourseDialog', () => {
     await user.type(screen.getByLabelText('Course ID'), 'retry-course');
     await user.click(screen.getByRole('button', { name: 'Create course' }));
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/studio/courses/retry-course'));
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/studio/courses', expect.objectContaining({ method: 'POST', body: JSON.stringify({ id: 'retry-course', title: { vi: 'Khóa học được giữ lại', en: 'Retained course' }, languages: ['vi', 'en'], defaultLanguage: 'vi', pathway: 'core-future-skills', level: 'foundation' }) }));
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/studio/courses', expect.objectContaining({ method: 'POST', body: JSON.stringify({ id: 'retry-course', title: { vi: 'Khóa học được giữ lại', en: 'Retained course' }, languages: ['vi', 'en'], defaultLanguage: 'vi', pathway: 'core-future-skills', level: 'foundation', access: { scope: 'global' } }) }));
   });
 
 });

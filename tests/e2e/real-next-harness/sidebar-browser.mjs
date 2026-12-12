@@ -55,8 +55,8 @@ try{
  const contextual=editor.locator('.canvas-context-navigation a[href="/studio/library"]');
  const [popup]=await Promise.all([owner.waitForEvent('page'),contextual.click({modifiers:['Meta']})]);await popup.waitForLoadState('domcontentloaded');expect(popup.url()).toBe(m.appOrigin+'/studio/library');await popup.close();expect(await leave.count()).toBe(0);await expect(editor).toHaveURL(m.appOrigin+'/studio/courses/'+courseId);await expect(editor.locator('[data-authoring-field="/title"] input')).toHaveValue(retainedTitle);
  results.push({case:'modified link opens authorized native new tab while original dirty tab remains',passed:true});
- for(const href of ['/studio/library','/app/courses']){
-  if(href==='/app/courses'){await nav.click();await expect(async()=>{const r=await navigationDialog.boundingBox();expect(r).not.toBeNull();expect(r.x).toBeGreaterThanOrEqual(0);}).toPass({timeout:5000});}
+ for(const href of ['/studio/library','/app/calendar']){
+  if(href==='/app/calendar'){await nav.click();await expect(async()=>{const r=await navigationDialog.boundingBox();expect(r).not.toBeNull();expect(r.x).toBeGreaterThanOrEqual(0);}).toPass({timeout:5000});}
   await editor.locator(`.canvas-context-navigation a[href="${href}"]`).click();await expect(leave).toBeVisible();await expect(editor.locator('.canvas-staff-overlay-mount [role="dialog"]')).toHaveCount(0);expect(await editor.getByRole('dialog').count()).toBe(1);
   await leave.getByRole('button',{name:copy.stay,exact:true}).click();await expect(leave).toBeHidden();await expect(nav).toBeFocused();await expect(editor).toHaveURL(m.appOrigin+'/studio/courses/'+courseId);
   results.push({case:`ordinary mobile dirty link ${href} Stay after native exit`,passed:true});

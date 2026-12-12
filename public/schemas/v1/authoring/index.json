@@ -1,8 +1,8 @@
 {
   "$id": "https://academy.vfuturelabs.org/schemas/v1/authoring/index.json",
-  "profileVersion": "mcp-authoring-v1+b265f4415a04",
+  "profileVersion": "mcp-authoring-v1+da625303ba4e",
   "storageBaseline": "6fc10dd988ac",
-  "implementationBaseline": "994eb0a20622",
+  "implementationBaseline": "a87c2fd528a6",
   "artifacts": [
     {
       "path": "mono/lesson.json",
@@ -166,7 +166,7 @@
     },
     {
       "path": "rules.json",
-      "fingerprint": "b784bee300f3",
+      "fingerprint": "1ffc318635be",
       "bytes": 7009
     }
   ]

@@ -28,6 +28,7 @@ vi.mock('@/features/content-review/ContentWorkflowPanel', async () => {
   } };
 });
 
+import { openWorkspaceJson } from './workspace-test-tools';
 import { createWorkspaceState } from '@/features/studio/workspace-state';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
@@ -57,28 +58,29 @@ afterEach(() => {
 });
 
 describe('Canvas workspace editor modes', () => {
-  it('defaults to visual and remembers an explicit JSON preference', () => {
+  it('always starts visually and keeps JSON behind Advanced tools', () => {
     const view = renderWorkspace();
-    expect(screen.getByRole('tab', { name: 'Visual' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: 'Visual editor' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'JSON editor' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'JSON editor for manifest' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
     expect(screen.getByRole('textbox', { name: 'JSON editor for manifest' })).toBeInTheDocument();
     view.unmount();
     renderWorkspace();
-    expect(screen.getByRole('textbox', { name: 'JSON editor for manifest' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Visual editor' })).toBeInTheDocument();
   });
 
   it('uses one raw document for a visual title edit and the JSON editor', () => {
     vi.stubGlobal('fetch', vi.fn());
     renderWorkspace();
     fireEvent.change(screen.getAllByRole('textbox', { name: 'Title (EN)' })[0]!, { target: { value: 'Canvas course' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
     const source = (screen.getByRole('textbox', { name: 'JSON editor for manifest' }) as HTMLTextAreaElement).value;
     const manifest = JSON.parse(source);
     expect(manifest.title).toBe('Canvas course');
     expect(manifest.id).toBe(draft.courseId);
     expect(manifest.modules).toEqual((createWorkspaceState(draft).manifest as { modules: unknown }).modules);
-    fireEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Visual editor' }));
     expect(screen.getAllByRole('textbox', { name: 'Title (EN)' })[0]!).toHaveValue('Canvas course');
   });
 
@@ -86,16 +88,16 @@ describe('Canvas workspace editor modes', () => {
     const fetcher = vi.fn();
     vi.stubGlobal('fetch', fetcher);
     renderWorkspace();
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
 
     fireEvent.click(screen.getByRole('treeitem', { name: /Welcome/ }));
     fireEvent.change(screen.getByRole('textbox', { name: 'JSON editor for intro' }), { target: { value: '{' } });
     fireEvent.click(screen.getByRole('button', { name: 'Course settings' }));
     fireEvent.click(screen.getByRole('treeitem', { name: /Welcome/ }));
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Visual' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Visual editor' }));
     expect(screen.getByText(/This document has invalid JSON/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
     expect(screen.getByRole('textbox', { name: 'JSON editor for intro' })).toHaveValue('{');
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -104,7 +106,7 @@ describe('Canvas workspace editor modes', () => {
     const fetcher = vi.fn();
     vi.stubGlobal('fetch', fetcher);
     renderWorkspace();
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
     fireEvent.click(screen.getByRole('treeitem', { name: /Welcome/ }));
     const editor = screen.getByRole('textbox', { name: 'JSON editor for intro' });
     fireEvent.change(editor, { target: { value: String((editor as HTMLTextAreaElement).value).replace('"id": "intro"', '"id": "renamed"') } });
@@ -124,7 +126,7 @@ describe('Canvas workspace editor modes', () => {
   it('locks editing while the shared workflow reports a pending review', async () => {
     mocks.workflowLocked = true;
     renderWorkspace();
-    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    openWorkspaceJson();
 
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'JSON editor for manifest' })).toHaveAttribute('readonly'));
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();

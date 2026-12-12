@@ -123,6 +123,10 @@ describe('Studio route authorization boundary', () => {
           expect(source, path).toContain(`hasPermission(actor,'teaching.${permission}.manage',{branchId})`);
         }
         expect(source, path).toContain('teachingOptions(actor, branchId, locale)');
+      } else if (relative === 'teacher-summaries/route.ts') {
+        expect(source, path).toContain("requirePermission('teaching.assignment.manage', { branchId: input.branchId })");
+        expect(source, path).toContain('schoolTeacherSummaries(actor, input)');
+        expect(source, path).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
       } else if (relative === 'teacher-options/route.ts') {
         expect(source, path).toMatch(/requirePermission\(['"]teaching\.assignment\.manage['"],\s*{\s*branchId\s*}/);
         expect(source, path).toContain('teacherOptions(actor, branchId, page, pageSize)');

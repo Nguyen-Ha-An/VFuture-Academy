@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { randomBytes, createHash } from 'node:crypto';
 import { withHandler, ok, parseBody } from '@/lib/api';
 import { env } from '@/lib/env';
@@ -7,7 +8,10 @@ import { InvitationSchema } from '@/features/admin/management-schemas';
 import type { ManagedInvitation } from '@/features/admin/management-contracts';
 export const GET=withHandler(async request=>{
   const context=await getAdminContext();assertRequestScope(context,request);
-  return ok(await managementRead(context,'invitations'),{headers:{'Cache-Control':'private, no-store'}});
+  const id = new URL(request.url).searchParams.get('invitationId');
+  const invitations = id === null ? await managementRead(context, 'invitations')
+    : await managementRead(context, 'invitationById', { invitationId: z.uuid().parse(id) });
+  return ok(invitations,{headers:{'Cache-Control':'private, no-store'}});
 });
 export const POST=withHandler(async request=>{
   assertSameOrigin(request);const context=await getAdminContext();assertRequestScope(context,request);

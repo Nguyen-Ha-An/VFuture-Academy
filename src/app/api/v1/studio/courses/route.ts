@@ -10,11 +10,8 @@ export const GET = withHandler(async (request) => {
 });
 
 export const POST = withHandler(async (request) => {
-  const { context, service: reviews } = await typedContentContext(request, 'content.create', 'course.create', true);
+  const { context } = await typedContentContext(request, 'content.create', 'course.create', true);
   // Control-shaped, but it is still the first write of a course: read it as strictly
   // as every other content route so no ingress is laxer than the rest.
-  const result = await createCourse(CourseCreationInputSchema.parse(await readStrictJsonBodyLimited(request)), context.actor);
-  const id = typeof result.course.id === 'string' ? result.course.id : '';
-  if (id) await reviews.assignOwnership('course', id);
-  return result;
+  return createCourse(CourseCreationInputSchema.parse(await readStrictJsonBodyLimited(request)), context.actor, undefined, context);
 });

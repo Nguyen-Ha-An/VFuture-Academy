@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { requestNavigation } from "@/lib/navigation-guard";
@@ -58,7 +59,7 @@ export function useScopeChange(workspace: StaffWorkspace, { active, endpoint, de
         return;
       }
       setSwitching(true);
-      const response = await fetch(url, {
+      const response = await staffFetch(url, {
         method: "POST",
         signal: AbortSignal.timeout(15_000),
         headers: { "Content-Type": "application/json" },

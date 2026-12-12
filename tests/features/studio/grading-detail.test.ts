@@ -48,7 +48,7 @@ function repository(overrides: Partial<GradingDetailRepository> = {}): GradingDe
     branchId: 'school-a', attemptNo: 1, status: 'graded', late: false,
     sequentialStep: 0,
     questionSet: { locale: 'vi', defaultLocale: 'vi', sections: [{ id: 'main', questionIds: ['auto', 'manual', 'blank'], optionOrders: {}, deadlineOffsetMs: null }], learner: { kind: 'exam', id: 'exam-one', title: 'Exam', sections: [{ id: 'main', questions: [{ id: 'auto', type: 'single_choice', content: 'A' }, { id: 'manual', type: 'short_answer', content: 'M' }, { id: 'blank', type: 'short_answer', content: 'B' }] }] } },
-    gradingSnapshot: { questions: { auto: { type: 'single_choice', points: 1 }, manual: { type: 'short_answer', points: 2 }, blank: { type: 'short_answer', points: 2 } }, quizzes: {}, rubrics: {}, assignments: {}, activities: [] } as unknown as GradingItem,
+    gradingSnapshot: { questions: { auto: { id: 'auto', type: 'single_choice', points: 1, correctAnswer: 'a', settings: {} }, manual: { id: 'manual', type: 'short_answer', points: 2, settings: {}, correctAnswer: ['(?=foo)'], matchMode: 'regex' }, blank: { id: 'blank', type: 'short_answer', points: 2 } }, quizzes: {}, rubrics: {}, assignments: {}, activities: [] } as unknown as GradingItem,
     startedAt: new Date('2026-09-07T00:00:00Z'), deadlineAt: null,
     submittedAt: new Date('2026-09-07T01:00:00Z'), points: 1, maxPoints: 5, percent: 20, releasedAt: null,
     resultAvailableAt: null,
@@ -173,7 +173,26 @@ describe('Studio grading detail', () => {
     repo.getExamAttempt=vi.fn(async()=>entry);
     repo.getExamAnswers=vi.fn(async()=>[{attemptId:entry.attempt.id,questionId:'main/group',answer:{[child.id]:'Nested essay'},result:{questionId:'main/group',status:'pending_manual',points:0,maxPoints:4,children:[{questionId:child.id,status:'pending_manual',points:0,maxPoints:4}]},manualPoints:null,manualFeedback:null,gradedBy:null,updatedAt:new Date()}] as ExamAnswerRecord[]);
     const result=await createGradingDetailService(repo).exam(grader,entry.attempt.id,'school-a');
+    expect(result.manualGrading).toEqual({ total: 1, scored: 0, outstanding: [child.id], complete: false });
     expect(result.questions.map(q=>q.questionId)).toEqual(['main/group',child.id]);
+    expect(result.questions[0].manual).toBe(false);
+    const [parent] = await repo.getExamAnswers(entry.attempt.id);
+    entry.attempt.status = 'pending_manual';
+    const getDetail = (points: number) => createGradingDetailService({
+      ...repo,
+      getExamAnswers: async () => [
+        { ...parent, answer: { essay: 'Original short-key response' }, manualPoints: 4 },
+        { ...parent, questionId: child.id, answer: null, manualPoints: points, manualFeedback: { en: 'Checked.' },
+          result: { questionId: child.id, status: 'partial', points, maxPoints: 4 } },
+      ],
+    }).exam(grader, entry.attempt.id, 'school-a');
+    const saved = await getDetail(3);
+    expect(saved.manualGrading).toEqual({ total: 1, scored: 1, outstanding: [], complete: true });
+    expect(saved.questions[0]).toMatchObject({ manual: false, manualPoints: null, result: { points: 3 } });
+    expect(saved.questions[1]).toMatchObject({
+      manual: true, answer: 'Original short-key response', manualFeedback: { en: 'Checked.' }, maxPoints: 4,
+    });
+    expect((await getDetail(5)).manualGrading).toEqual({ total: 1, scored: 0, outstanding: [child.id], complete: false });
     expect(result.questions[1]).toMatchObject({answer:'Nested essay',result:{status:'pending_manual'},context:{blocks:[{type:'paragraph',content:[{text:'Shared context'}]}]}});
   });
   it('returns an assignment prompt and rubric from the submission pinned version', async () => {

@@ -4,7 +4,7 @@ import { firstGradingDestination, gradingNavigation } from '@/lib/grading-naviga
 import { firstStudioDestination, studioNavigation } from '@/lib/studio-navigation';
 import { STAFF_WORKSPACES, workspaceHome, workspaceScopedPermissions, type StaffWorkspace } from '@/lib/workspaces';
 
-export type WorkspaceNavMatch = { href: string; key?: string };
+export type WorkspaceNavMatch = { href: string; key?: string; permissions?: readonly Permission[] };
 
 export type WorkspaceNavItem = {
   key: string;
@@ -38,7 +38,11 @@ export function workspaceNavigationFor(
 ): WorkspaceNavItem[] {
   if (workspace === 'admin') return adminNavigationFor(permissions);
   return WORKSPACE_NAVIGATION[workspace].filter((item) =>
-    item.available && item.permissions.some((permission) => permissions.includes(permission)));
+    item.available && item.permissions.some((permission) => permissions.includes(permission)))
+    .map(item => item.matches ? {
+      ...item,
+      matches: item.matches.filter(match => !match.permissions || match.permissions.some(permission => permissions.includes(permission))),
+    } : item);
 }
 
 /** The landing destination for one workspace, or null when nothing is reachable. */

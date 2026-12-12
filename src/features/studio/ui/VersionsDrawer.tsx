@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { ArchiveRestore, Download, History, LoaderCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -68,7 +69,7 @@ export function VersionsDrawer({ courseId, refreshKey, disabled = false, restore
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    void fetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/versions`, { signal: controller.signal })
+    void staffFetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/versions`, { signal: controller.signal })
       .then((response) => readApiData<CourseVersion[]>(response))
       .then(setVersions)
       .catch((cause: unknown) => {
@@ -94,7 +95,7 @@ export function VersionsDrawer({ courseId, refreshKey, disabled = false, restore
       if (!isCurrent()) return;
       if (!permitted) { setError(t("restoreCancelled")); return; }
       if (!allowed()) { if (current.current.open) setError(t("restoreBlocked")); return; }
-      const snapshot = await readApiData<{ manifest: unknown; items: Record<string, unknown>; baseVersionId: string | null }>(await fetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/versions/${version}`));
+      const snapshot = await readApiData<{ manifest: unknown; items: Record<string, unknown>; baseVersionId: string | null }>(await staffFetch(`/api/v1/studio/courses/${encodeURIComponent(courseId)}/versions/${version}`));
       if (!isCurrent()) return;
       if (!allowed()) { if (current.current.open) setError(t("restoreBlocked")); return; }
       const applied = await current.current.onRestored(snapshot);

@@ -1,3 +1,4 @@
+import { openWorkspaceJson } from './workspace-tools';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -5,7 +6,6 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import en from '../../../src/messages/en.json';
 import vi from '../../../src/messages/vi.json';
 import shellCommand from '../../../src/messages/staff-ui/shell-command.json';
-import shellCore from '../../../src/messages/staff-ui/shell-core.json';
 import benchShared from '../../../src/messages/bench/shared.json';
 
 /**
@@ -20,11 +20,11 @@ export type StaffRoute = {
   key: string;
   path: string;
   locale: 'vi' | 'en';
-  /** Accessible name of the sidebar's navigation landmark. */
+  /** Accessible name of the workspace navigation landmark. */
   navigation: string;
-  /** A contextual nav link that must retain its accessible name when reopened. */
+  /** A contextual nav link that must retain its accessible name through a reload. */
   link: string;
-  /** The course editor closes contextual navigation and fits the viewport. */
+  /** The course editor fills the viewport. */
   editor?: boolean;
   /** Record title the page registers for the last crumb (Courses › course title). */
   crumbTitle?: string;
@@ -40,8 +40,8 @@ export const KNOWN_CODEMIRROR_FINDING = 'scrollable-region-focusable .cm-scrolle
 
 export const messages = { vi, en } as const;
 export const shellStrings = {
-  vi: { toggle: shellCore.vi.core.toggleSidebar, search: shellCommand.vi.command.trigger, palette: shellCommand.vi.command.title, menu: vi.common.menu },
-  en: { toggle: shellCore.en.core.toggleSidebar, search: shellCommand.en.command.trigger, palette: shellCommand.en.command.title, menu: en.common.menu },
+  vi: { search: shellCommand.vi.command.trigger, palette: shellCommand.vi.command.title, menu: vi.common.menu },
+  en: { search: shellCommand.en.command.trigger, palette: shellCommand.en.command.title, menu: en.common.menu },
 } as const;
 
 export const IDENTITY_NAME = 'Nguyễn Thị Thanh Hương';
@@ -64,12 +64,6 @@ export const accountButton = (page: Page) => page.locator('.canvas-global-nav:no
 /** Existing importing tests now target the single actual Account control, not a removed footer. */
 export const userMenuButton = accountButton;
 const contextPanel = (page: Page) => page.locator('.canvas-context-navigation');
-
-async function openContext(page: Page) {
-  if (!await contextPanel(page).isVisible()) await trigger(page).click();
-  await expect(contextPanel(page)).toBeVisible();
-  return contextPanel(page);
-}
 
 async function expectGlobalDestination(page: Page, route: StaffRoute) {
   const navigation = page.getByRole('navigation', { name: route.locale === 'vi' ? 'Điều hướng toàn cục' : 'Global navigation', exact: true });
@@ -169,10 +163,10 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
 
     test.describe(`${route.harness} ${route.key} (${route.path})`, () => {
       if (route.editor) {
-        test('the course editor closes contextual navigation and fits the viewport without page scroll', async ({ page }) => {
+        test('the course editor retains horizontal navigation and fits the viewport without page scroll', async ({ page }) => {
           await page.setViewportSize({ width: 1440, height: 900 });
           await page.goto(withQuery(route.path));
-          await expect(shell(page)).toHaveAttribute('data-state', 'collapsed');
+          await expect(page.locator('.staff-destinations')).toBeVisible();
           await expect(contextPanel(page)).toBeHidden();
           await expectGlobalDestination(page, route);
           await expect(page.locator('#studio-preview h3')).toBeVisible();
@@ -189,13 +183,8 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
           expect(layout.scrollHeight).toBeLessThanOrEqual(layout.innerHeight);
           expect(layout.mainBottom).toBeLessThanOrEqual(layout.innerHeight + 1);
           await expectNoHorizontalScroll(page);
-          // Toggling inside the editor is temporary: no cookie is written.
-          await trigger(page).click();
-          await expect(shell(page)).toHaveAttribute('data-state', 'expanded');
+          await expect(trigger(page)).toHaveCount(0);
           await expect(page.getByRole('navigation', { name: route.navigation }).getByRole('link', { name: route.link, exact: true })).toBeVisible();
-          expect((await page.context().cookies()).some((cookie) => cookie.name === 'sidebar_state')).toBe(false);
-          await trigger(page).click();
-          await expect(contextPanel(page)).toBeHidden();
           expect((await page.context().cookies()).some((cookie) => cookie.name === 'sidebar_state')).toBe(false);
         });
 
@@ -212,7 +201,7 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
           expect(await page.locator('main').evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(/^"?Inter"?/);
           // The JSON editor (CodeMirror) follows the staff theme: dark surface, light monochrome text, Plex Mono.
           // Visual is the Canvas default; select JSON explicitly for its theme contract.
-          await page.getByRole('tab', { name: 'JSON', exact: true }).click();
+          await openWorkspaceJson(page);
           await expect(page.locator('.cm-editor')).toBeVisible();
           expect(await luminance(page.locator('.cm-editor'))).toBeLessThan(0.05);
           expect(await luminance(page.locator('.cm-content'), 'color')).toBeGreaterThan(0.7);
@@ -220,12 +209,11 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
           expect(await page.locator('.cm-scroller').evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(/^"?IBM Plex Mono"?/);
         });
       } else {
-        test('1440: contextual navigation starts expanded, collapses on toggle, survives a reload and keeps link names', async ({ page }) => {
+        test('1440: one global rail, horizontal workspace navigation, visible school and keyboard disclosure', async ({ page }) => {
           await page.setViewportSize({ width: 1440, height: 900 });
           await page.goto(withQuery(route.path));
-          await expect(shell(page)).toHaveAttribute('data-state', 'expanded');
-          await expect(contextPanel(page)).toBeVisible();
-          await expect(contextPanel(page)).toHaveCSS('width', '208px');
+          await expect(contextPanel(page)).toHaveCount(0);
+          await expect(trigger(page)).toHaveCount(0);
           await expectGlobalDestination(page, route);
           // A fresh load moves no focus (no ring around the h1; the skip link stays first in the tab order).
           const initialFocus = await page.evaluate(() => ({
@@ -240,31 +228,24 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
           const skip = page.getByRole('link', { name: messages[route.locale].common.skipToContent, exact: true });
           await expect(skip).toBeFocused();
           await expect(skip).toHaveAttribute('href', route.path.startsWith('/admin') ? '#admin-main' : route.path.startsWith('/grading') ? '#grading-main' : '#studio-main');
-          // The banner stays56px plus its border. The school-only scope header
-          // grows to fit its two readable lines or native select without clipping.
-          const banner = await page.locator('[data-slot="sidebar-inset"] > header').boundingBox();
-          const sidebarHeader = await page.locator('[data-slot="sidebar-header"]').boundingBox();
-          expect(banner?.height).toBe(57);
-          expect(sidebarHeader).not.toBeNull();
-          expect(sidebarHeader!.height).toBeGreaterThanOrEqual(57);
-          expect(sidebarHeader!.width).toBeLessThanOrEqual(208);
-          expect(await page.locator('[data-slot="sidebar-header"]').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-          await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
-          await expect(trigger(page)).toHaveAccessibleName(strings.toggle);
-
-          await trigger(page).click();
-          await expect(shell(page)).toHaveAttribute('data-state', 'collapsed');
-          await expect(contextPanel(page)).toBeHidden();
-          await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
-          expect((await page.context().cookies()).find((cookie) => cookie.name === 'sidebar_state')?.value).toBe('false');
-
+          const banner = page.locator('.staff-banner');
+          await expect(banner.locator('.staff-school')).toBeVisible();
+          await expect(banner.locator('.staff-destinations')).toHaveCSS('display', 'flex');
+          const bounds = await banner.boundingBox();
+          expect(bounds?.x).toBe(84);
+          expect(bounds!.width).toBeGreaterThanOrEqual(1330);
+          expect(bounds!.height).toBeLessThanOrEqual(75);
+          const more = banner.getByRole('button', { name: messages[route.locale].common.more, exact: true });
+          await more.focus();
+          await page.keyboard.press('Enter');
+          await expect(more).toHaveAttribute('aria-expanded', 'true');
+          await page.keyboard.press('Tab');
+          await expect(banner.locator('.staff-more a').first()).toBeFocused();
+          await page.keyboard.press('Escape');
+          await expect(more).toBeFocused();
+          await expect(more).toHaveAttribute('aria-expanded', 'false');
           await page.reload();
-          await expect(shell(page)).toHaveAttribute('data-state', 'collapsed');
-          await expect(contextPanel(page)).toBeHidden();
           await expectGlobalDestination(page, route);
-          expect((await page.context().cookies()).find((cookie) => cookie.name === 'sidebar_state')?.value).toBe('false');
-          // Canvas keeps the global destinations visible; the contextual links return on toggle.
-          await trigger(page).click();
           const link = page.getByRole('navigation', { name: route.navigation }).getByRole('link', { name: route.link, exact: true });
           await expect(link).toBeVisible();
           await expect(link).toHaveAccessibleName(route.link);
@@ -300,21 +281,21 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
         await expectNoHorizontalScroll(page);
       });
 
-      if (route.harness === 'admin') test('768: the actual contextual drawer resizes without browser runtime errors', async ({ page }) => {
+      if (route.harness === 'admin') test('resizing from a phone to a tablet closes the mobile drawer without losing the workspace navigation', async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-        await page.setViewportSize({ width: 768, height: 900 });
+        await page.setViewportSize({ width: 390, height: 900 });
         await page.goto(withQuery(route.path));
-        await openContext(page);
-        await expect(page.getByRole('navigation', { name: route.navigation }).getByRole('link', { name: route.link, exact: true })).toBeVisible();
-        await page.setViewportSize({ width: 1100, height: 900 });
+        await trigger(page).click();
         await expect(contextPanel(page)).toBeVisible();
-        await page.setViewportSize({ width: 768, height: 900 });
-        await expect(contextPanel(page)).toBeHidden();
-        await openContext(page);
-        await page.keyboard.press('Escape');
-        await expect(contextPanel(page)).toBeHidden();
+        for (const width of [768, 1100, 768, 320]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(contextPanel(page)).toBeHidden();
+          await expect(page.locator('.staff-destinations').getByRole('link', { name: route.link, exact: true })).toBeVisible();
+          await expect(page.locator('.staff-school').getByRole('combobox')).toBeVisible();
+          await expectNoHorizontalScroll(page);
+        }
         // Observe completed layout delivery, including work deferred out of ResizeObserver.
         await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         expect(errors, 'console/page errors, including ResizeObserver loop errors').toEqual([]);
@@ -327,7 +308,7 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
         await page.goto(withQuery(route.path));
         await expect(shell(page)).not.toHaveAttribute('data-theme', /.+/);
         expect(await luminance(page.locator('body'))).toBeLessThan(0.05);
-        expect(await luminance(await openContext(page))).toBeLessThan(0.05);
+        expect(await luminance(page.locator('.staff-banner'))).toBeLessThan(0.05);
         const automaticAccount = await openAccountTray(page);
         expect(await luminance(automaticAccount.locator('.canvas-account-panel'))).toBeLessThan(0.05);
         await page.keyboard.press('Escape');
@@ -403,16 +384,12 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
 
       test('screenshots', async ({ page }, info) => {
         await page.setViewportSize({ width: 1440, height: 900 });
-        await page.goto(withQuery(route.path, { theme: 'light', sidebar: 'expanded' }));
-        await expect(shell(page)).toBeVisible();
-        await shot(page, info, name(1440, 'light', route.editor ? 'editor' : 'expanded'));
-        await page.goto(withQuery(route.path, { theme: 'light', sidebar: 'collapsed' }));
-        await expect(shell(page)).toHaveAttribute('data-state', 'collapsed');
-        await shot(page, info, name(1440, 'light', 'collapsed'));
-        await page.goto(withQuery(route.path, { theme: 'dark', sidebar: 'expanded' }));
-        await expect(shell(page)).toHaveAttribute('data-theme', 'dark');
-        await shot(page, info, name(1440, 'dark', route.editor ? 'editor' : 'expanded'));
-        await page.goto(withQuery(route.path, { theme: 'light', sidebar: 'expanded' }));
+        for (const theme of ['light', 'dark']) {
+          await page.goto(withQuery(route.path, { theme }));
+          await expect(shell(page)).toHaveAttribute('data-theme', theme);
+          await shot(page, info, name(1440, theme, route.editor ? 'editor' : 'navigation'));
+        }
+        await page.goto(withQuery(route.path, { theme: 'light' }));
         await openCommandPalette(page, route);
         await shot(page, info, name(1440, 'light', 'cmdk'));
         await page.keyboard.press('Escape');
@@ -422,26 +399,11 @@ export function describeStaffShell(routes: StaffRoute[], prepare: (page: Page) =
         await expect(account).toBeHidden();
         await expect(accountButton(page)).toBeFocused();
 
-        // Attention popover open (Catmin's notifications).
-        const attention = page.locator('[data-slot="sidebar-inset"] > header').getByRole('button', { name: new RegExp(`^${shellCommand[route.locale].command.attention.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
-        if (await attention.count()) {
-          await attention.first().click();
-          await settle(page.locator('[data-slot="popover-content"]'));
-          await shot(page, info, name(1440, 'light', 'attention'));
-          await page.keyboard.press('Escape');
-        }
-
-        // Closing context leaves the labelled global destinations available; it creates no icon-only contextual rail.
-        await page.goto(withQuery(route.path, { theme: 'light', sidebar: 'collapsed' }));
-        await expect(shell(page)).toHaveAttribute('data-state', 'collapsed');
-        await expect(contextPanel(page)).toBeHidden();
-        const destination = await expectGlobalDestination(page, route);
-        await destination.hover();
-        await shot(page, info, name(1440, 'light', 'global-navigation'));
-        await openContext(page);
-        const contextualLink = page.getByRole('navigation', { name: route.navigation }).getByRole('link', { name: route.link, exact: true });
-        await expect(contextualLink).toBeVisible();
-        await expect(contextualLink).toHaveAccessibleName(route.link);
+        const more = page.locator('.staff-destinations button');
+        await more.click();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        await shot(page, info, name(1440, 'light', 'more'));
+        await page.keyboard.press('Escape');
 
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(withQuery(route.path, { theme: 'light' }));

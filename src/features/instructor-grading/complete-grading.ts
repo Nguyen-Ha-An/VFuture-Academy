@@ -1,3 +1,4 @@
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { WorkspaceApiError, readApiData } from '@/features/studio/ui/client';
 
 /**
@@ -169,7 +170,7 @@ export function completeGradingPath(attemptId: string): string {
  * or a malformed response is safe.
  */
 export async function completeExamGrading(attemptId: string): Promise<CompletedExamAttempt> {
-  const data = await readApiData<unknown>(await fetch(completeGradingPath(attemptId), {
+  const data = await readApiData<unknown>(await staffFetch(completeGradingPath(attemptId), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({}),

@@ -1,4 +1,5 @@
 "use client";
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
@@ -198,7 +199,7 @@ export function NotebookWorkspace({
       const data = await notebookJson<NotebookSession>(api("session"));
       const file = data.draft?.artifact ?? data.template;
       const value = file
-        ? await fetch(file.url).then((r) => {
+        ? await staffFetch(file.url).then((r) => {
             if (!r.ok) throw new Error(t("fileUnavailable"));
             return r.json();
           })
@@ -206,7 +207,7 @@ export function NotebookWorkspace({
       const checked = validateNotebookDocument(value);
       const files = await Promise.all(
         data.datasets.map(async (d) => {
-          const response = await fetch(d.url);
+          const response = await staffFetch(d.url);
           if (!response.ok) throw new Error(t("fileUnavailable"));
           return { ...d, content: await response.text() };
         }),

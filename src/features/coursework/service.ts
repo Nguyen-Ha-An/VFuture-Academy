@@ -222,8 +222,10 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
         : kind === 'assignment' ? routes.learner.assignmentReview(courseId, itemId, row.id)
           : routes.learner.quizReview(courseId, itemId, row.id);
       const recordHref = `${recordPath}${blockId ? `#${encodeURIComponent(blockId)}` : ''}`;
+      const feedbackOnly = kind === 'assignment' && maxPoints === 0;
       output.push({ id: row.id, courseId, courseVersionId, branchId, itemId, blockId, title, courseTitle, href: recordHref,
-        kind, points, maxPoints, percent: number(rawPercent), passed: typeof passed === 'boolean' ? passed : null,
+        kind, points: feedbackOnly ? null : points, maxPoints: feedbackOnly ? null : maxPoints,
+        percent: number(rawPercent), passed: !feedbackOnly && typeof passed === 'boolean' ? passed : null,
         recordedAt, status: typeof status === 'string' ? status : 'recorded' });
     }
   }

@@ -47,6 +47,11 @@ const vi: Copy = {
   school: 'Trường', task: 'Nhiệm vụ', examOpens: 'Mở bài thi', examCloses: 'Đóng bài thi',
   weekDays: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
 };
+export function resultDecision(status: string, locale: string): string {
+  if (status === 'approved') return locale === 'vi' ? 'Đã duyệt' : 'Approved';
+  if (status === 'changes_requested') return canvasCopy(locale).changesRequested;
+  return '—';
+}
 export function canvasCopy(locale: string): Copy { return locale === 'en' ? en : vi; }
 export function canvasDate(value: string, locale: Locale | string, time = true): string {
   const date = new Date(value);

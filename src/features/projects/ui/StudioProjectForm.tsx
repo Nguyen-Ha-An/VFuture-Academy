@@ -1,5 +1,6 @@
 "use client";
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -175,7 +176,7 @@ export function StudioProjectForm({
       const body = bodyOf(snapshot),
         creating = persistedId === null;
       const saved = await contentSaveData<{ id: string; updatedAt: string }>(
-        await fetch(
+        await staffFetch(
           creating
             ? "/api/v1/studio/projects"
             : `/api/v1/studio/projects/${encodeURIComponent(persistedId)}`,
@@ -198,7 +199,7 @@ export function StudioProjectForm({
     reconcile: async (snapshot, signal) => {
       const body = bodyOf(snapshot);
       const stored = await contentSaveData<ProjectDetail>(
-        await fetch(`/api/v1/studio/projects/${encodeURIComponent(body.id)}`, {
+        await staffFetch(`/api/v1/studio/projects/${encodeURIComponent(body.id)}`, {
           signal,
           cache: "no-store",
         }),
@@ -267,7 +268,7 @@ export function StudioProjectForm({
     setMessage("");
     setFailed(false);
     try {
-      const response = await fetch(
+      const response = await staffFetch(
         `/api/v1/studio/projects/${encodeURIComponent(initial.id)}`,
         { method: "DELETE", headers: { "if-match": revision.current ?? "" } },
       );

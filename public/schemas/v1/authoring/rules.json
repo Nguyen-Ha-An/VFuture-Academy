@@ -1,7 +1,7 @@
 {
   "$id": "https://academy.vfuturelabs.org/schemas/v1/authoring/rules.json",
   "storageBaseline": "6fc10dd988ac",
-  "implementationBaseline": "994eb0a20622",
+  "implementationBaseline": "a87c2fd528a6",
   "rules": [
     {
       "id": "AP-POINTS-REQUIRED",

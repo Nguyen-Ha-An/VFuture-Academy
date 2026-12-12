@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -13,7 +14,13 @@ export function installLocalFetchGuard(runtime){
       record({outcome:'blocked',reason:'invalid-absolute-url'});throw new Error('Fixture fetch refused an invalid absolute URL');
     }
     const method=String(init?.method??(input instanceof Request?input.method:'GET')).toUpperCase();
-    const metadata={method,origin:url.origin,pathname:url.pathname};
+    // The PDF renderer decodes its embedded WASM locally. Pin that exact
+    // data URL and keep every network request subject to loopback checks.
+    if (url.protocol === 'data:' && method === 'GET'
+      && createHash('sha256').update(url.pathname).digest('hex') === '956b2af0a5abfa94763bc57bdc2c745907cb9231a3648ac39bd6c20c780ae0a0') {
+      return original(url);
+    }
+    const metadata={method,origin:url.origin,pathname:url.protocol === 'data:' ? '[embedded]' : url.pathname};
     if(url.username||url.password||url.hash||!allowed.has(url.origin)){
       record({...metadata,outcome:'blocked',reason:'non-approved-origin'});
       throw new Error('Fixture fetch refused non-loopback network egress');

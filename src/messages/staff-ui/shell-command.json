@@ -2,22 +2,14 @@
   "vi": {
     "command": {
       "trigger": "Tìm kiếm",
-      "placeholder": "Tìm kiếm…",
       "title": "Bảng lệnh",
-      "description": "Tìm trang, không gian làm việc và thao tác nhanh",
-      "input": "Nhập tên trang hoặc thao tác…",
+      "description": "Tìm trang, không gian làm việc và tùy chọn",
+      "input": "Nhập tên trang hoặc tùy chọn…",
       "empty": "Không có kết quả phù hợp",
       "results": "Kết quả",
-      "loading": "Đang mở bảng lệnh…",
       "groups": {
         "goTo": "Đi đến",
-        "actions": "Thao tác nhanh",
         "preferences": "Tùy chọn"
-      },
-      "actions": {
-        "newCourse": "Tạo khóa học mới",
-        "inviteMember": "Mời thành viên",
-        "gradeNext": "Chấm bài tiếp theo"
       },
       "theme": {
         "system": "Giao diện theo hệ thống",
@@ -36,57 +28,37 @@
         "media": "Thư viện media Media",
         "questionBank": "Ngân hàng câu hỏi Question bank",
         "reviews": "Hàng đợi duyệt Duyệt nội dung Review queue Reviews",
-        "mcp": "Thêm MCP Kết nối MCP Quyền truy cập MCP Chặn MCP Add MCP Connect MCP MCP access Block MCP",
+        "mcp": "Thêm MCP Kết nối MCP Quyền truy cập MCP Chặn MCP Add MCP Connect MCP MCP access Block MCP Integrations Tích hợp",
         "assessments": "Đánh giá Kỳ thi Assessments Exams",
         "queue": "Hàng đợi chấm điểm Chấm bài Bài nộp Grading queue Submissions",
         "reports": "Báo cáo học tập Learning reports Analytics",
         "users": "Thành viên Người dùng Members Users",
         "branches": "Điểm trường Chi nhánh Schools Branches",
         "roles": "Vai trò & quyền Phân quyền Roles & permissions",
-        "enrollmentMigration": "Phiên bản học viên Enrollment versions",
+        "enrollmentMigration": "Phiên bản học viên Enrollment versions Enrollment migration Chuyển phiên bản",
         "audit": "Nhật ký quản trị Audit log",
         "studio": "Studio Soạn nội dung Authoring",
-        "grading": "Khảo thí & đánh giá Chấm điểm Assessment & grading",
+        "grading": "Khảo thí & đánh giá Chấm điểm Assessment & grading Teaching Giảng dạy",
         "admin": "Quản trị Administration Admin",
-        "newCourse": "Tạo khóa học mới New course Create course",
-        "inviteMember": "Mời thành viên Invite member",
-        "gradeNext": "Chấm bài tiếp theo Grade next submission",
         "themeSystem": "Giao diện theo hệ thống Chủ đề System theme Auto",
         "themeLight": "Giao diện sáng Chế độ sáng Light theme Light mode",
-        "themeDark": "Giao diện tối Chế độ tối Dark theme Dark mode"
-      },
-      "attention": {
-        "label": "Cần xử lý",
-        "labelWithCount": "Cần xử lý: {count}",
-        "title": "Cần xử lý",
-        "pendingReviews": "Nội dung chờ duyệt",
-        "waitingSubmissions": "Bài nộp chờ chấm",
-        "countMore": "{count}+",
-        "loading": "Đang tải…",
-        "unavailable": "Không khả dụng",
-        "empty": "Hiện không có việc cần xử lý."
+        "themeDark": "Giao diện tối Chế độ tối Dark theme Dark mode",
+        "schedule": "Schedule Lịch học",
+        "announcements": "Announcements Thông báo"
       }
     }
   },
   "en": {
     "command": {
       "trigger": "Search",
-      "placeholder": "Search…",
       "title": "Command menu",
-      "description": "Find pages, workspaces and quick actions",
-      "input": "Type a page or action…",
+      "description": "Find pages, workspaces and preferences",
+      "input": "Type a page or preference…",
       "empty": "No matching results",
       "results": "Results",
-      "loading": "Opening the command menu…",
       "groups": {
         "goTo": "Go to",
-        "actions": "Quick actions",
         "preferences": "Preferences"
-      },
-      "actions": {
-        "newCourse": "New course",
-        "inviteMember": "Invite member",
-        "gradeNext": "Grade next submission"
       },
       "theme": {
         "system": "Use system theme",
@@ -105,35 +77,23 @@
         "media": "Media Thư viện media",
         "questionBank": "Question bank Ngân hàng câu hỏi",
         "reviews": "Review queue Reviews Hàng đợi duyệt Duyệt nội dung",
-        "mcp": "Add MCP Connect MCP MCP access Block MCP Thêm MCP Kết nối MCP Quyền truy cập MCP Chặn MCP",
+        "mcp": "Add MCP Connect MCP MCP access Block MCP Thêm MCP Kết nối MCP Quyền truy cập MCP Chặn MCP Integrations Tích hợp",
         "assessments": "Assessments Exams Đánh giá Kỳ thi",
         "queue": "Grading queue Submissions Hàng đợi chấm điểm Chấm bài Bài nộp",
         "reports": "Learning reports Analytics Báo cáo học tập",
         "users": "Members Users Thành viên Người dùng",
         "branches": "Schools Branches Điểm trường Chi nhánh",
         "roles": "Roles & permissions Vai trò & quyền Phân quyền",
-        "enrollmentMigration": "Enrollment versions Phiên bản học viên",
+        "enrollmentMigration": "Enrollment versions Phiên bản học viên Enrollment migration Chuyển phiên bản",
         "audit": "Audit log Nhật ký quản trị",
         "studio": "Studio Authoring Soạn nội dung",
-        "grading": "Assessment & grading Khảo thí & đánh giá Chấm điểm",
+        "grading": "Assessment & grading Khảo thí & đánh giá Chấm điểm Teaching Giảng dạy",
         "admin": "Administration Admin Quản trị",
-        "newCourse": "New course Create course Tạo khóa học mới",
-        "inviteMember": "Invite member Mời thành viên",
-        "gradeNext": "Grade next submission Chấm bài tiếp theo",
         "themeSystem": "System theme Auto Giao diện theo hệ thống Chủ đề",
         "themeLight": "Light theme Light mode Giao diện sáng Chế độ sáng",
-        "themeDark": "Dark theme Dark mode Giao diện tối Chế độ tối"
-      },
-      "attention": {
-        "label": "Needs attention",
-        "labelWithCount": "Needs attention: {count}",
-        "title": "Needs attention",
-        "pendingReviews": "Reviews waiting",
-        "waitingSubmissions": "Submissions to grade",
-        "countMore": "{count}+",
-        "loading": "Loading…",
-        "unavailable": "Unavailable",
-        "empty": "Nothing needs your attention right now."
+        "themeDark": "Dark theme Dark mode Giao diện tối Chế độ tối",
+        "schedule": "Schedule Lịch học",
+        "announcements": "Announcements Thông báo"
       }
     }
   }

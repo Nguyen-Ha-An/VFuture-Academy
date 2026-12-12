@@ -6,6 +6,8 @@ for (const scenario of [
   { locale: 'en', theme: 'dark', width: 390 },
   { locale: 'vi', theme: 'light', width: 390 },
   { locale: 'vi', theme: 'dark', width: 1440 },
+  { locale: 'vi', theme: 'dark', width: 320 },
+  { locale: 'en', theme: 'light', width: 320 },
 ] as const) {
   test(`teaching and grading workspaces: ${scenario.locale}, ${scenario.theme}, ${scenario.width}px`, async ({ page }) => {
     const vi = scenario.locale === 'vi';
@@ -27,11 +29,20 @@ for (const scenario of [
     await page.getByLabel(vi ? 'Nội dung' : 'Message').fill('Read chapter one');
     await page.getByRole('button', { name: vi ? 'Lưu bản nháp' : 'Save draft' }).click();
     await expect(page.getByText(vi ? 'Bản nháp' : 'Draft', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: vi ? 'Sửa bản nháp' : 'Edit draft' }).click();
+    await page.getByLabel(vi ? 'Nội dung' : 'Message').fill('Read chapter two');
+    await expect(page.getByRole('button', { name: vi ? 'Công bố' : 'Publish', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: vi ? 'Lưu bản nháp' : 'Save draft' }).click();
+    await page.getByText(vi ? 'Đọc nội dung thông báo' : 'Read announcement', { exact: true }).click();
+    await expect(page.getByText('Read chapter two', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: vi ? 'Công bố' : 'Publish', exact: true }).click();
     await expect(page.getByText(vi ? 'Đã công bố' : 'Published', { exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page);
     expect(await seriousAxeFindings(page)).toEqual([]);
 
+    await page.getByRole('button', { name: vi ? 'Lưu trữ' : 'Archive', exact: true }).click();
+    await expect(page.getByText(vi ? 'Đã lưu trữ' : 'Archived', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: vi ? 'Công bố' : 'Publish', exact: true })).toHaveCount(0);
     await page.goto(`/grading/schedule?${query}`);
     await page.getByRole('combobox', { name: vi ? 'Phiên bản khóa học' : 'Course version' }).click();
     await page.getByRole('option', { name: vi ? 'Vật lý · Phiên bản 2' : 'Physics · Version 2' }).click();

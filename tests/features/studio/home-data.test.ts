@@ -14,7 +14,7 @@ vi.mock('@/features/admin/content-review', () => ({ createContentReviewService: 
 vi.mock('@/features/content-review/pinned-bank-preview', () => ({ pinnedBankPreview: mocks.pinnedPreview }));
 vi.mock('@/features/admin/actor-directory', () => ({ actorDisplayNames: mocks.actors }));
 
-import { studioHomeData, studioReviewsData, studioReviewData, type StudioHomeData } from '@/features/studio/home-data';
+import { studioHomeData, studioLibraryData, studioReviewsData, studioReviewData, type StudioHomeData } from '@/features/studio/home-data';
 import { StudioHomeView } from '@/features/studio/ui/StudioHomeView';
 
 const SUBMITTER = '00000000-0000-4000-8000-0000000000aa';
@@ -48,84 +48,99 @@ beforeEach(() => {
   mocks.actors.mockResolvedValue(new Map([[SUBMITTER, { name: 'Nguyễn Minh Anh', avatarUrl: null, initials: 'MA' }]]));
 });
 
-describe('studioHomeData', () => {
-  it('counts one lifecycle stage per item and keeps media assets without a live review out of the snapshot', async () => {
-    mocks.context.mockResolvedValue(reviewer);
+describe('Studio tasks', () => {
+  it('scopes each action to a permitted destination and omits non-actionable states', async () => {
+    mocks.context.mockResolvedValue(author);
+    mocks.listContent.mockResolvedValue([...content,
+      { ...content[0], review_status: 'changes_requested' },
+      { ...content[2], content_id: 'published', review_status: null },
+      { ...content[2], content_id: 'unsafe', studio_href: 'https://example.com' },
+      { ...content[2], content_id: 'shared', editable: false },
+      { ...content[2], content_id: 'change', review_status: 'changes_requested' },
+    ]);
     const data = await studioHomeData();
     if (data.content.state !== 'ready') throw new Error('content should be ready');
-    // withdrawn review → draft even though the resource is published (lifecycle.ts rule).
-    expect(data.content.stages).toEqual({ draft: 1, in_review: 1, changes_requested: 0, approved: 0, published: 1, archived: 1 });
-    expect(data.content.total).toBe(4);
-    expect(data.content.byType.map((row) => row.contentType)).toEqual(['course', 'resource']);
-    expect(data.content.recent[0]).toMatchObject({ title: 'Guide', stage: 'draft' });
-    // A non-Studio link from data never becomes an href.
-    expect(data.content.recent.find((row) => row.key === 'resource:old')?.href).toBe('/studio/library');
-  });
-
-  it('lists the oldest waiting requests first with resolved titles, owners and submitter names', async () => {
-    mocks.context.mockResolvedValue(reviewer);
-    const data = await studioHomeData();
-    expect(data.reviewer).toBe(true);
-    expect(data.primary).toMatchObject({ key: 'reviews', href: '/studio/reviews' });
-    if (data.reviews.state !== 'ready') throw new Error('reviews should be ready');
-    expect(data.reviews.pending).toBe(2);
-    expect(data.reviews.waiting.map((row) => [row.title, row.owner, row.submitter])).toEqual([
-      ['Guide', { kind: 'branch', name: 'ANS · Hà Nội' }, null],
-      ['Python basics', { kind: 'central' }, 'Nguyễn Minh Anh'],
-    ]);
-    expect(mocks.actors).toHaveBeenCalledWith(expect.arrayContaining([SUBMITTER]));
-  });
-
-  it('merges content updates and named submissions in the activity feed, newest first', async () => {
-    mocks.context.mockResolvedValue(reviewer);
-    const data = await studioHomeData();
-    if (data.activity.state !== 'ready') throw new Error('activity should be ready');
-    expect(data.activity.items.slice(0, 3).map((item) => [item.kind, item.target])).toEqual([
-      ['updated', 'Guide'],
-      ['submitted', 'Python basics'],
-      ['updated', 'Python basics'],
-    ]);
-    expect(data.activity.items[1].actor).toEqual({ kind: 'person', name: 'Nguyễn Minh Anh', avatarUrl: null });
-  });
-
-  it('hides review cards without review permission and reports a failed read as unavailable, never zero', async () => {
-    mocks.context.mockResolvedValue(author);
-    mocks.listContent.mockRejectedValue(new Error('database down'));
-    const data = await studioHomeData();
-    expect(data.reviews).toEqual({ state: 'hidden' });
-    expect(data.content).toEqual({ state: 'unavailable' });
+    expect(data.content.drafts.map(row => row.href)).toEqual(['/studio/resources/guide']);
+    expect(data.content.changes.map(row => row.href)).toEqual(['/studio/resources/change']);
+    expect(data.reviews.state).toBe('hidden');
     expect(mocks.listReviews).not.toHaveBeenCalled();
+    expect(mocks.actors).not.toHaveBeenCalled();
     const html = render(data);
-    expect(html).toContain('Unavailable');
-    expect(html).not.toMatch(/<dd[^>]*><span[^>]*>0<\/span>/);
-    expect(html).not.toContain('Open review queue');
+    expect(html).toContain('href="/studio/library?status=draft"');
+    expect(html).toContain('href="/studio/library?status=changes_requested"');
+    expect(html).not.toMatch(/Content by type|Recent content activity|Content metrics|Shortcuts|Waiting for review/);
+  });
+
+  it('limits each queue independently and sorts by latest edits or longest wait', async () => {
+    mocks.context.mockResolvedValue({ ...reviewer, permissions: [...reviewer.permissions, 'resource.edit'] });
+    const days = [5, 3, 6, 2, 7, 4, 1];
+    mocks.listContent.mockResolvedValue(days.flatMap(day => [null, 'changes_requested'].map(status => ({
+      ...content[2], status: 'draft', content_id: day + '-' + status, updated_at: '2026-09-0' + day, review_status: status,
+    }))));
+    mocks.listReviews.mockResolvedValue(days.map(day => ({ ...reviews[0], id: String(day), submitted_at: '2026-09-0' + day })));
+    const data = await studioHomeData();
+    if (data.content.state !== 'ready' || data.reviews.state !== 'ready') throw new Error('expected all task lists');
+    for (const queue of [data.content.drafts, data.content.changes]) {
+      expect(queue.map(row => row.date?.at(-1))).toEqual(['7', '6', '5', '4', '3']);
+    }
+    expect(data.reviews.waiting.map(row => row.key)).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('links only pending reviews to their reauthorized detail without an actor-directory read', async () => {
+    mocks.context.mockResolvedValue(reviewer);
+    const data = await studioHomeData();
+    expect(data.content.state).toBe('hidden');
+    if (data.reviews.state !== 'ready') throw new Error('reviews should be ready');
+    expect(data.reviews.waiting.map(row => row.title)).toEqual(['Guide', 'Python basics']);
+    expect(data.reviews.waiting[0].href).toBe('/studio/reviews/r1?returnTo=%2Fstudio%2Freviews%3Fstatus%3Dpending');
+    expect(mocks.actors).not.toHaveBeenCalled();
+    expect(render(data)).toContain('href="/studio/reviews?status=pending"');
+  });
+
+  it('skips all queue reads for a read-only or publication-only role', async () => {
+    mocks.context.mockResolvedValue({ ...reviewer, permissions: ['content.read', 'content.publish'] });
+    const html = render(await studioHomeData());
+    expect(html).toContain('There are no tasks');
+    expect(mocks.listContent).not.toHaveBeenCalled();
+    expect(mocks.listReviews).not.toHaveBeenCalled();
+  });
+
+  it('keeps partial failures distinct from empty and hidden lists', async () => {
+    mocks.context.mockResolvedValue({ ...author, permissions: [...author.permissions, 'content.review'] });
+    mocks.listContent.mockRejectedValue(new Error('database down'));
+    const html = render(await studioHomeData());
+    expect(html).toContain('temporarily unavailable');
+    expect(html).toContain('/studio/reviews/r1?');
+    expect(html).not.toContain('No drafts need attention');
   });
 });
 
-describe('StudioHomeView', () => {
-  it('renders snapshot KPIs without deltas, linked to the filtered library, plus lifecycle strip and anchor queue', async () => {
-    mocks.context.mockResolvedValue(reviewer);
-    const html = render(await studioHomeData());
-    expect(html).toContain('<dl');
-    expect(html).not.toContain('data-slot="stat-delta"');
-    expect(html).toContain('href="/studio/library?status=draft"');
-    expect(html).toContain('href="/studio/library?status=changes_requested"');
-    for (const stage of ['draft', 'in_review', 'changes_requested', 'approved', 'published', 'archived']) expect(html).toContain(`data-stage="${stage}"`);
-    expect(html).toContain('Content by type');
-    expect(html).toContain('Waiting for review');
-    expect(html).toContain('by Nguyễn Minh Anh');
-    expect(html).toContain('Nguyễn Minh Anh</span> submitted for review');
-    expect(html).toContain('ANS · Hà Nội</span> updated');
+describe('library destinations', () => {
+  const types = ['resource', 'opportunity', 'project', 'bank_question', 'media_asset'];
+  const rows = types.map(type => ({ ...content[2], content_type: type, revision_key: 'v3' }));
+  it('requires creation and destination access, and isolates legacy editor capabilities', async () => {
+    mocks.context.mockResolvedValue({ ...author, permissions: ['content.read', 'content.create', 'project.edit'] });
+    mocks.listContent.mockResolvedValue(rows);
+    const data = await studioLibraryData();
+    expect(data.creatableTypes).toEqual(['course', 'project']);
+    expect(data.requestableKeys).toEqual([]);
+    expect(data.rows.map(row => row.studio_href)).toEqual(['', '', '/studio/projects/guide', '', '']);
   });
 
-  it('anchors authors on recent content instead of the review queue', async () => {
-    mocks.context.mockResolvedValue(author);
-    const data = await studioHomeData();
-    expect(data.reviewer).toBe(false);
-    const html = render(data);
-    expect(html).toContain('Recent content');
-    expect(html).toContain('href="/studio/courses/python"');
-    expect(html).not.toContain('Longest-waiting requests first.');
+  it('opens exact authorized editors and preserves shared learner destinations without management actions', async () => {
+    mocks.context.mockResolvedValue({ ...author, permissions: ['content.read', 'content.edit', 'content.review.request'], scope: { kind: 'branch', branchId: 'ans' } });
+    mocks.listContent.mockResolvedValue([...rows,
+      { ...rows[0], content_id: 'shared', owner_branch_id: 'other', studio_href: '/app/resources/shared' },
+      { ...rows[0], content_id: 'foreign', owner_branch_id: 'other' },
+    ]);
+    const data = await studioLibraryData();
+    expect(data.creatableTypes).toEqual([]);
+    expect(data.requestableKeys).toEqual(types.map(type => type + ':guide'));
+    expect(data.rows.map(row => row.studio_href)).toEqual([
+      '/studio/resources/guide', '/studio/opportunities/guide', '/studio/projects/guide', '/studio/bank/guide',
+      '/studio/media?id=guide', '/app/resources/shared', '',
+    ]);
+    expect(data.rows.slice(-2).every(row => !row.workflowAllowed)).toBe(true);
   });
 });
 

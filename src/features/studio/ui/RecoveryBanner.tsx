@@ -12,11 +12,12 @@ import type { RecoveryCandidate, RecoveryStorageProblem } from './useLocalRecove
  * states what was found, warns when the server draft has moved on since, and keeps
  * Download available even when nothing can be restored.
  */
-export function RecoveryBanner({ candidate, problem, readOnly, busy, dirty, onRestore, onDownload, onDiscard, onDismiss }: {
+export function RecoveryBanner({ candidate, problem, readOnly, busy, restoreDisabled, dirty, onRestore, onDownload, onDiscard, onDismiss }: {
   candidate: RecoveryCandidate | null;
   problem: RecoveryStorageProblem | null;
   readOnly?: boolean;
   busy?: boolean;
+  restoreDisabled?: boolean;
   /** The editor already holds unsaved edits, which a restore would replace. */
   dirty?: boolean;
   onRestore: () => void;
@@ -54,7 +55,7 @@ export function RecoveryBanner({ candidate, problem, readOnly, busy, dirty, onRe
         <span>{t(candidate.serverIsNewer ? 'recoveryConfirmServerNewer' : 'recoveryConfirmDirty')}</span>
       </label> : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        {!readOnly ? <Button disabled={busy || blocked} onClick={onRestore}><RotateCcw aria-hidden="true" className="mr-2 size-4" />{t('recoveryRestore')}</Button> : null}
+        {!readOnly ? <Button disabled={busy || restoreDisabled || blocked} onClick={onRestore}><RotateCcw aria-hidden="true" className="mr-2 size-4" />{t('recoveryRestore')}</Button> : null}
         <Button disabled={busy} onClick={onDownload} className="bg-secondary text-secondary-foreground hover:bg-accent"><Download aria-hidden="true" className="mr-2 size-4" />{t('recoveryDownload')}</Button>
         <Button disabled={busy} onClick={onDiscard} className="bg-secondary text-secondary-foreground hover:bg-accent"><Trash2 aria-hidden="true" className="mr-2 size-4" />{t('recoveryDiscard')}</Button>
         <Button disabled={busy} onClick={onDismiss} className="bg-transparent text-amber-950 shadow-none hover:bg-amber-100">{t('recoveryKeep')}</Button>

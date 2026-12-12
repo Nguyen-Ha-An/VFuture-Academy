@@ -39,6 +39,13 @@ describe('MediaLibrary', () => {
   });
   afterEach(cleanup);
 
+  it('opens the selected library asset and loads only its workflow', async () => {
+    render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}><MediaLibrary initialAssets={assets} initialAssetId="asset_IMAGE" /></NextIntlClientProvider>);
+    expect(await screen.findByRole('dialog', { name: 'diagram.png' })).toBeVisible();
+    await waitFor(() => expect(screen.getByLabelText('English alt text for asset_IMAGE')).toBeEnabled());
+    expect(vi.mocked(fetch).mock.calls.every(([url]) => String(url).includes('asset_IMAGE'))).toBe(true);
+  });
+
   it('hides deletion in legacy mode and removes a confirmed Azure asset from the file manager', async () => {
     const first = render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}><MediaLibrary initialAssets={[assets[1]]} /></NextIntlClientProvider>);
     openDetails('guide.pdf');

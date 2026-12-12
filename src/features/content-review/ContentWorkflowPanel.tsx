@@ -1,5 +1,6 @@
 'use client';
 
+import { staffFetch } from '@/features/workspace/staff-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 
@@ -30,7 +31,7 @@ const endpoint = (type: string, id: string) => `/api/v1/studio/content/${encodeU
 
 async function read<T>(url: string, init?: RequestInit): Promise<T> {
   const timeout = AbortSignal.timeout(15_000);
-  const response = await fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  const response = await staffFetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
   const body = await response.json() as Envelope<T>;
   if (!response.ok) throw new Error(body.error?.message || 'Request failed');
   if (!body.data) throw new Error('Response did not include workflow data');

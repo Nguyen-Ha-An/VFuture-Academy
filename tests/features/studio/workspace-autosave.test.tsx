@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ValidationReport } from '@/content-engine/diagnostics';
 import { FIXTURES } from '@/content-engine/fixtures';
@@ -19,6 +19,7 @@ vi.mock('@/features/studio/ui/PreviewPane', () => ({ PreviewPane: () => null }))
 vi.mock('@/features/studio/ui/ImportDialog', () => ({ ImportDialog: () => null }));
 vi.mock('@/features/studio/ui/VersionsDrawer', () => ({ VersionsDrawer: () => null }));
 
+import { renderJsonWorkspace } from './workspace-test-tools';
 import { Workspace, type WorkspaceDraft } from '@/features/studio/ui/Workspace';
 
 const messages = staffUiTestMessages(enMessages, 'en');
@@ -36,7 +37,7 @@ const savedResponse = (init?: RequestInit, updatedAt = '2026-09-05T07:01:00.000Z
   const body = JSON.parse(String(init?.body));
   return ok({ ...draft, ...body, updatedAt });
 };
-const open = () => render(<NextIntlClientProvider locale="en" messages={messages}>
+const open = () => renderJsonWorkspace(<NextIntlClientProvider locale="en" messages={messages}>
   <Workspace initialDraft={draft} initialReport={report} recoveryClaim={() => Promise.reject(new Error('none'))} workflowEnabled={false} />
 </NextIntlClientProvider>);
 const editTitle = (title: string) => {
@@ -45,8 +46,6 @@ const editTitle = (title: string) => {
   return editor;
 };
 
-// These contracts exercise manual JSON editing; the Canvas default is visual.
-beforeEach(() => { window.localStorage.setItem('academy.canvas.editor-mode', 'json'); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('course workspace autosave', () => {

@@ -60,3 +60,13 @@ it('renders bank question fields from the exact question union without an invent
   render(<VisualEditor question source={JSON.stringify(bankQuestion)} docRef={itemRef('q1')} locale="en" defaultLanguage="en" readOnly={false} onChange={onChange} />);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Answer key' }));
 });
+
+it('lets an author add scoring directly to a feedback-only assignment', () => {
+  const assignment = { schemaVersion: 1, kind: 'assignment', id: 'intro', title: 'Introduce yourself',
+    instructions: { blocks: [{ type: 'paragraph', content: [{ text: 'Say hello' }] }] }, submission: { accepts: ['text'] } };
+  let result: unknown;
+  render(<VisualEditor source={JSON.stringify(assignment)} docRef={itemRef('intro')} locale="en" defaultLanguage="en" readOnly={false} onChange={value => { result = value; }} />);
+  expect(screen.getByText(/Feedback only/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Add Rubric' }));
+  expect(result).toMatchObject({ ...assignment, rubric: { criteria: [{ name: '', maxPoints: 1 }] } });
+});

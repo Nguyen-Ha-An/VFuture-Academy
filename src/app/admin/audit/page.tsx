@@ -39,7 +39,7 @@ export default async function AuditPage(
   ]);
   const filters: Filters = { actor: input.actor, action: input.action, target: input.target };
   const filtered = Boolean(input.actor || input.action || input.target);
-  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
   const familyOptions: { value: string; label: string }[] = AUDIT_ACTION_FAMILIES.map((family) => ({
     value: familyFilterValue(family),
@@ -71,6 +71,7 @@ export default async function AuditPage(
 
   return (
     <AuditView
+      key={JSON.stringify(filters)}
       title={t("history")}
       description={t("auditScopeHint")}
       filters={{ action: input.action ?? "", target: input.target ?? "", actor: input.actor ?? "" }}

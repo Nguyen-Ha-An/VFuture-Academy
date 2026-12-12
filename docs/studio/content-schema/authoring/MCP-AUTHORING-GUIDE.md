@@ -311,9 +311,9 @@ The MCP authoring profile is stricter than Studio’s storage schema. The schema
 
 1. Open the returned `studioUrl` while signed in as the same account. If the page is read only, select the returned `ownerScopeKey`.
 
-2. Save any unsaved Studio changes, then ask the assistant to read the item and prepare the import again. An optional backup is **More actions → Export current JSON**.
+2. Save any unsaved Studio changes, then ask the assistant to read the item and prepare the import again. An optional backup is **Advanced tools → Export current JSON**.
 
-3. Choose **More actions → Import → Single item**, then paste the exact `importText`.
+3. Choose **Advanced tools → Import → Single item**, then paste the exact `importText`.
 
 4. Select **Replace the existing {kind} with id {id}**. The target module is preset to the item’s current module.
 

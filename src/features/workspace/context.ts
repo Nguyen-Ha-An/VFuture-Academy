@@ -122,7 +122,9 @@ async function resolve(admission: Admission): Promise<WorkspaceContext> {
     return permitted(scope).some((permission) =>
       branchPermissions.has(permission) || !centralPermissions.has(permission));
   });
-  const branches = canReadBranchDirectory ? allBranches : scopeBranches;
+  const canChooseCourseAudience = admission === admissions.studio &&
+    (can(actor, 'content.create', central) || can(actor, 'course.create', central));
+  const branches = canReadBranchDirectory || canChooseCourseAudience ? allBranches : scopeBranches;
 
   const candidates: Array<{ scope: AdminScope; label: string }> = [];
   if (reaches(central)) candidates.push({ scope: central, label: 'Central' });

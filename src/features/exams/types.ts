@@ -18,6 +18,11 @@ export type AttemptStatus =
   | 'pending_manual'
   | 'expired';
 
+export const studioAttemptFilters = ['all', 'pending_manual', 'graded', 'in_progress', 'released'] as const;
+export type StudioAttemptFilter = typeof studioAttemptFilters[number];
+export type StudioAttemptPage = { page: number; status: StudioAttemptFilter };
+export type StudioAttemptCounts = Record<StudioAttemptFilter, number> & { releasable: number };
+
 export type ExamErrorCode =
   | 'EXAM_CLOSED'
   | 'NO_ATTEMPTS'

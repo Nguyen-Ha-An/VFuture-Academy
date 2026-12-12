@@ -1,10 +1,16 @@
 import { expect, test } from '@playwright/test';
 
-for (const width of [390, 1440]) test(`teacher assignment controls and conflict recovery at ${width}px`, async ({ page }) => {
+for (const width of [320, 390, 1440]) test(`teacher assignment controls and conflict recovery at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto('/admin/branches/ans?tab=courses&lang=en&uiv2=1');
+  await page.goto('/admin/branches/ans?lang=en&uiv2=1&theme=light');
+  const manage = page.getByRole('link', { name: 'Manage teachers', exact: true });
+  await expect(manage).toHaveAttribute('href', '/admin/branches/ans?tab=courses');
+  await manage.click();
   await expect(page.getByRole('heading', { name: 'Courses & teachers' })).toBeVisible();
-  await expect(page.getByText('Fixture course')).toBeVisible();
+  await expect(page.getByText('Python foundations')).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('Next course', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const primary = page.getByRole('combobox', { name: 'Primary teacher' });
   await expect(primary).toBeVisible();
@@ -19,14 +25,34 @@ for (const width of [390, 1440]) test(`teacher assignment controls and conflict 
   await expect(assistant).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Save assignments' }).click();
-  await expect(page.getByRole('status')).toContainText('latest version has been loaded');
+  await expect(page.getByRole('status').filter({ hasText: /Assignments/ })).toContainText('latest version has been loaded');
   const first = JSON.parse((await page.evaluate(() => sessionStorage.getItem('teacher-fixture-last-save'))) ?? '{}');
   expect(first).toEqual({ branchId: 'ans', expectedRevision: 1, teachers: [{ userId: '00000000-0000-4000-8000-000000000101', role: 'primary' }, { userId: '00000000-0000-4000-8000-000000000102', role: 'assistant' }] });
   await expect(primary).toHaveValue('Be Tran (@be)');
   await page.getByRole('button', { name: 'Save assignments' }).click();
-  await expect(page.getByRole('status')).toContainText('Assignments saved');
+  await expect(page.getByRole('status').filter({ hasText: /Assignments/ })).toContainText('Assignments saved');
   const second = JSON.parse((await page.evaluate(() => sessionStorage.getItem('teacher-fixture-last-save'))) ?? '{}');
   expect(second.expectedRevision).toBe(2);
   expect(second.teachers).toEqual([{ userId: '00000000-0000-4000-8000-000000000102', role: 'primary' }]);
+  await page.getByRole('button', { name: 'Clear assignments' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const guard = page.getByRole('dialog', { name: 'You have unsaved changes' });
+  await guard.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(primary).toHaveValue('Unassigned');
+  await page.getByRole('button', { name: 'Save assignments' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /Assignments saved/ })).toBeVisible();
+  const third = JSON.parse((await page.evaluate(() => sessionStorage.getItem('teacher-fixture-last-save'))) ?? '{}');
+  expect(third).toEqual({ branchId: 'ans', expectedRevision: 3, teachers: [] });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('Vietnamese school course action opens the exact editor on a dark phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/admin?lang=vi&theme=dark&uiv2=1');
+  await page.context().addCookies([{ name: 'vf-theme', value: 'dark', url: page.url() }]);
+  await page.getByRole('link', { name: /Python cơ bản/ }).click();
+  await expect(page.getByRole('heading', { name: 'Phân công cho Python cơ bản' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Giáo viên chính' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tất cả khóa học' })).toHaveAttribute('href', '/admin/branches/ans?tab=courses');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

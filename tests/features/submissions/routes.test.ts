@@ -255,7 +255,7 @@ describe('assignment API routes', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.requirePermission).toHaveBeenCalledWith('submission.grade', { branchId: 'vinsmc' });
-    expect(mocks.grade).toHaveBeenCalledWith(instructor, 'submission-1', body);
+    expect(mocks.grade).toHaveBeenCalledWith(instructor, 'submission-1', body, 'vinsmc');
   });
 
   it('returns permission errors before parsing a denied grade request', async () => {

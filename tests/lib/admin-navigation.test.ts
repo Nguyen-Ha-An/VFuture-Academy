@@ -49,7 +49,7 @@ describe('central administration entry point', () => {
 
   it('never offers a grading or reporting destination inside Studio', () => {
     const paths = studioNavigation.map(item => item.href);
-    expect(paths).toEqual(['/studio', '/studio/courses', '/studio/library', '/studio/bank', '/studio/reviews', '/studio/mcp']);
+    expect(paths).toEqual(['/studio', '/studio/courses', '/studio/library', '/studio/bank', '/studio/reviews', '/studio/media', '/studio/mcp']);
     expect(firstStudioDestination(['submission.grade'])).toBeNull();
     expect(firstStudioDestination(['exam.release'])).toBeNull();
     expect(firstStudioDestination(['report.branch.read'])).toBeNull();

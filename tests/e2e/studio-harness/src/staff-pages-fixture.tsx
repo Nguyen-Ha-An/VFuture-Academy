@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { ContentStage } from '../../../../src/features/content-review/lifecycle';
+import data from './studio-content-data.json';
 import type { CourseRow } from '../../../../src/features/studio/courses-data';
 import type { StudioHomeData } from '../../../../src/features/studio/home-data';
 import { CoursesView } from '../../../../src/features/studio/ui/CoursesView';
 import { StudioHomeView } from '../../../../src/features/studio/ui/StudioHomeView';
 import { MediaLibraryView } from '../../../../src/features/studio/ui/content/MediaLibraryView';
 import type { MediaAssetWithUsages } from '../../../../src/features/studio/ui/MediaLibrary';
-import { GradingHomeView, type GradingHomeOverview } from '../../../../src/features/grading/ui/GradingHomeView';
+import type { GradingQueueItem, GradingQueueFilter } from '../../../../src/features/grading/queue';
+import { workbenchHref } from '../../../../src/features/grading/queue-navigation';
+import { GradingHomeView } from '../../../../src/features/grading/ui/GradingHomeView';
 import { GradingOperations } from '../../../../src/features/instructor-grading/GradingOperations';
 import type { QueueTitles } from '../../../../src/features/instructor-grading/SubmissionsWorkspace';
 import type { AssignmentMetadata, ExamOption } from '../../../../src/features/instructor-grading/types';
@@ -22,7 +24,6 @@ import { GradingFixture, type QueueWorkbenchFixture } from './grading-fixture';
 const NOW = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString();
 const DAY = 86_400_000;
 const daysAgo = (days: number, hours = 0) => new Date(Date.parse(NOW) - days * DAY - hours * 3_600_000).toISOString();
-const utcDay = (days: number) => daysAgo(days).slice(0, 10);
 
 const PEOPLE = [
   'Nguyễn Minh Anh', 'Trần Gia Bảo', 'Lê Thu Hà', 'Phạm Quốc Huy', 'Hoàng Ngọc Diệp', 'Vũ Đức Thắng', 'Đặng Thảo Vy',
@@ -37,62 +38,22 @@ const COURSE_TITLES = [
 
 /* ------------------------------------------------------------------ /studio */
 
-const STAGE_COUNTS: Record<ContentStage, number> = { draft: 14, in_review: 6, changes_requested: 3, approved: 2, published: 41, archived: 5 };
-
 export const STUDIO_HOME: StudioHomeData = {
-  generatedAt: NOW,
-  shortcuts: [
-    { key: 'courses', href: '/studio/courses' },
-    { key: 'library', href: '/studio/library' },
-    { key: 'questionBank', href: '/studio/bank' },
-    { key: 'reviews', href: '/studio/reviews' },
-  ],
-  primary: { key: 'reviews', href: '/studio/reviews' },
-  libraryHref: '/studio/library',
-  reviewsHref: '/studio/reviews',
-  reviewer: true,
-  reviews: {
-    state: 'ready',
-    pending: STAGE_COUNTS.in_review,
-    waiting: COURSE_TITLES.slice(0, 5).map((title, index) => ({
-      id: `review-${index + 1}`,
-      title,
-      contentType: index % 2 ? 'resource' : 'course',
-      owner: index % 3 === 2 ? { kind: 'branch', name: 'ANS · Hà Nội' } : { kind: 'central' },
-      status: 'pending',
-      submittedAt: daysAgo(6 - index, 3),
-      submitter: PEOPLE[index],
-    })),
-  },
   content: {
     state: 'ready',
-    total: Object.values(STAGE_COUNTS).reduce((sum, value) => sum + value, 0),
-    stages: STAGE_COUNTS,
-    byType: [
-      { contentType: 'course', counts: { draft: 5, in_review: 3, changes_requested: 1, approved: 1, published: 17, archived: 2 } },
-      { contentType: 'resource', counts: { draft: 4, in_review: 2, changes_requested: 1, approved: 1, published: 12, archived: 1 } },
-      { contentType: 'opportunity', counts: { draft: 2, in_review: 1, changes_requested: 0, approved: 0, published: 6, archived: 1 } },
-      { contentType: 'project', counts: { draft: 3, in_review: 0, changes_requested: 1, approved: 0, published: 6, archived: 1 } },
+    drafts: [
+      { key: 'course:minimal', title: 'Khóa học tối giản', contentType: 'course', href: '/studio/courses/minimal', date: daysAgo(0, 3) },
+      { key: 'project:demo', title: data.project.title.vi, contentType: 'project', href: `/studio/projects/${data.project.id}`, date: daysAgo(1) },
     ],
-    recent: COURSE_TITLES.slice(5, 10).map((title, index) => ({
-      key: `course:recent-${index}`,
-      title,
-      contentType: 'course',
-      href: `/studio/courses/recent-${index}`,
-      status: index === 0 ? 'published' : 'draft',
-      stage: (['published', 'draft', 'in_review', 'changes_requested', 'approved'] as const)[index],
-      updatedAt: daysAgo(index, 2),
-    })),
+    changes: [
+      { key: 'resource:demo', title: data.resource.title.vi, contentType: 'resource', href: `/studio/resources/${data.resource.id}`, date: daysAgo(2) },
+    ],
   },
-  activity: {
+  reviews: {
     state: 'ready',
-    items: [
-      { id: 'a1', kind: 'submitted', actor: { kind: 'person', name: 'Nguyễn Minh Anh', avatarUrl: null }, target: 'Python cơ bản', href: '/studio/reviews', at: daysAgo(0, 1) },
-      { id: 'a2', kind: 'updated', actor: { kind: 'owner', owner: { kind: 'central' } }, target: 'Nền tảng trí tuệ nhân tạo', href: '/studio/courses/ai-foundations', at: daysAgo(0, 4) },
-      { id: 'a3', kind: 'updated', actor: { kind: 'owner', owner: { kind: 'branch', name: 'ANS · Hà Nội' } }, target: 'Hướng dẫn học tập', href: '/studio/resources/huong-dan-hoc-tap', at: daysAgo(1, 2) },
-      { id: 'a4', kind: 'submitted', actor: { kind: 'person', name: 'Trần Gia Bảo', avatarUrl: null }, target: 'Tư duy thiết kế', href: '/studio/reviews', at: daysAgo(1, 6) },
-      { id: 'a5', kind: 'updated', actor: { kind: 'owner', owner: { kind: 'central' } }, target: 'Học bổng mùa thu 2026', href: '/studio/opportunities/hoc-bong', at: daysAgo(2, 1) },
-      { id: 'a6', kind: 'submitted', actor: { kind: 'person', name: null, avatarUrl: null }, target: 'Khoa học dữ liệu nhập môn', href: null, at: daysAgo(3, 5) },
+    waiting: [
+      { key: 'fixture-review-1', title: 'Khóa học tối giản', contentType: 'course', href: '/studio/reviews/fixture-review-1?returnTo=%2Fstudio%2Freviews%3Fstatus%3Dpending', date: daysAgo(4, 2) },
+      { key: 'fixture-review-2', title: data.resource.title.vi, contentType: 'resource', href: '/studio/reviews/fixture-review-2?returnTo=%2Fstudio%2Freviews%3Fstatus%3Dpending', date: daysAgo(3, 5) },
     ],
   },
 };
@@ -194,7 +155,7 @@ export function MediaFixture() {
     }
     return undefined;
   });
-  return ready ? <MediaLibraryView assets={MEDIA_ASSETS} recoveryKeyPrefix="harness-media" /> : null;
+  return ready ? <MediaLibraryView assets={MEDIA_ASSETS} initialAssetId={new URLSearchParams(location.search).get('id') ?? undefined} recoveryKeyPrefix="harness-media" /> : null;
 }
 
 /* ----------------------------------------------------------------- /grading */
@@ -225,7 +186,7 @@ const RESPONSES = [
   'Bộ dữ liệu có 12% giá trị thiếu ở cột tuổi; em thay bằng trung vị theo từng lớp.',
 ];
 
-/** 62 waiting submissions, oldest first: one full 50-row page plus a second page behind "Load more". */
+/** 62 assignments. A manual exam is added between the first two below. */
 export const QUEUE_SUBMISSIONS = Array.from({ length: 62 }, (_, index) => {
   const assignment = ASSIGNMENTS[index % ASSIGNMENTS.length]!;
   return {
@@ -245,11 +206,32 @@ export const QUEUE_SUBMISSIONS = Array.from({ length: 62 }, (_, index) => {
   };
 });
 
-/** Oldest waiting after `id` (the server's "Next in queue"), or null at the end of the queue. */
-export function nextQueueHref(id: string) {
-  const index = QUEUE_SUBMISSIONS.findIndex((submission) => submission.id === id);
-  const next = index >= 0 ? QUEUE_SUBMISSIONS[index + 1] : undefined;
-  return next ? `/grading/assignments/${next.id}?branchId=school&back=${encodeURIComponent('/grading/queue')}` : null;
+const workload: GradingQueueItem[] = QUEUE_SUBMISSIONS.map((submission, index) => {
+  const assignment = ASSIGNMENTS[index % ASSIGNMENTS.length]!;
+  return {
+    ...submission, kind: 'assignment', status: submission.status === 'in_review' ? 'in_review' : 'submitted',
+    branchName: 'VFuture school', courseId: assignment.courseId, courseTitle: assignment.courseTitle,
+    itemTitle: assignment.itemTitle, assessmentId: assignment.assignmentId, version: 1, late: false,
+  };
+});
+workload.splice(1, 0, {
+  ...EXAMS[0]!, kind: 'exam', id: 'fixture-attempt', learnerName: 'Fixture learner', attemptNo: 1,
+  assessmentId: EXAMS[0]!.itemId, branchName: 'VFuture school', branchId: 'school', status: 'pending_manual',
+  submittedAt: new Date(Date.parse(workload[0]!.submittedAt) + 60000).toISOString(), late: false,
+});
+
+function matches(params: URLSearchParams) {
+  return workload.filter(item =>
+    (['kind', 'courseId', 'courseVersionId', 'itemId', 'assessmentId', 'branchId'] as const)
+      .every(key => !params.has(key) || params.get(key) === item[key])
+    && ['pending', 'all', item.status].includes(params.get('status') ?? 'pending'));
+}
+
+function nextQueueHref(id: string) {
+  const back = new URLSearchParams(location.search).get('back') ?? '/grading/queue';
+  const rows = matches(new URL(back, location.origin).searchParams);
+  const index = rows.findIndex(item => item.id === id);
+  return index >= 0 && rows[index + 1] ? workbenchHref(rows[index + 1]!, back) : null;
 }
 
 export function queueSubmission(id: string) {
@@ -259,64 +241,25 @@ export function queueSubmission(id: string) {
   return { submission, titles: { course: course.title, item: QUEUE_TITLES[course.versionId]!.items[submission.itemId] ?? null } };
 }
 
-const QUEUE_PAGE = 50;
-
 export function GradingQueueFixture() {
-  const ready = useFetchStub((url) => {
-    if (url.pathname === '/api/v1/studio/submissions') {
-      const status = url.searchParams.get('status');
-      const rows = QUEUE_SUBMISSIONS.filter((row) => !status || status === 'pending' ? true : row.status === status);
-      const start = Number(url.searchParams.get('cursor') ?? 0);
-      const items = rows.slice(start, start + QUEUE_PAGE);
-      return jsonResponse({ items, nextCursor: start + QUEUE_PAGE < rows.length ? String(start + QUEUE_PAGE) : null });
-    }
-    if (url.pathname.startsWith('/api/v1/studio/exams/')) return jsonResponse({ items: [], nextCursor: null });
-    return undefined;
+  const params = new URLSearchParams(location.search);
+  const filter = Object.fromEntries([...params].filter(([key]) =>
+    ['branchId', 'kind', 'courseId', 'courseVersionId', 'assessmentId', 'itemId', 'cursor', 'status'].includes(key))) as GradingQueueFilter;
+  const ready = useFetchStub(url => {
+    if (url.pathname !== '/api/v1/grading/queue') return undefined;
+    const rows = matches(url.searchParams);
+    const start = Number(url.searchParams.get('cursor') ?? 0);
+    return jsonResponse({
+      items: rows.slice(start, start + 50), options: workload, total: rows.length,
+      previousCursor: start > 0 ? '' : null, nextCursor: rows.length > start + 50 ? String(start + 50) : null,
+    });
   });
-  return ready ? <GradingOperations branches={[{ id: 'school', name: 'VFuture school' }]} courses={GRADING_COURSES.map((course) => ({ id: course.courseId, title: course.title }))} assignments={ASSIGNMENTS} exams={EXAMS} gradingBranchIds={['school']} titles={QUEUE_TITLES} /> : null;
+  return ready ? <GradingOperations actorId="fixture-grader" scope="branch:school" fixedSchool={{ id: 'school', name: 'VFuture school' }}
+    filter={filter} back={params.get('back')} /> : null;
 }
 
-const oldest = QUEUE_SUBMISSIONS.slice(0, 5);
-
-export const GRADING_OVERVIEW: GradingHomeOverview = {
-  generatedAt: NOW,
-  statusCounts: { submitted: 55, in_review: 7, approved: 318, changes_requested: 24 },
-  waiting: 62,
-  examsAwaitingManual: 4,
-  gradedLast7Days: 46,
-  gradedPrior7Days: 39,
-  oldest: oldest.map((submission) => {
-    const titles = queueSubmission(submission.id)!.titles;
-    return {
-      id: submission.id,
-      learnerName: submission.learnerName,
-      courseTitle: titles.course,
-      itemTitle: titles.item ?? submission.itemId,
-      status: submission.status as 'submitted' | 'in_review',
-      submittedAt: submission.submittedAt,
-      href: `/grading/assignments/${submission.id}?branchId=school&back=${encodeURIComponent('/grading/queue?status=pending')}`,
-    };
-  }),
-  throughput: Array.from({ length: 30 }, (_, index) => ({
-    day: utcDay(29 - index),
-    received: [4, 6, 3, 8, 5, 2, 1][index % 7]! + (index % 5),
-    released: [3, 5, 4, 6, 6, 1, 0][index % 7]! + (index % 4),
-  })),
-  recent: PEOPLE.slice(3, 9).map((learnerName, index) => ({
-    id: `grade-${index + 1}`,
-    graderName: index % 3 === 2 ? null : ['Trần Thu Hà', 'Lê Văn Bình'][index % 2]!,
-    graderAvatarUrl: null,
-    learnerName,
-    itemTitle: ASSIGNMENTS[index % ASSIGNMENTS.length]!.itemTitle,
-    released: index !== 1,
-    decision: index === 4 ? 'changes_requested' : 'approved',
-    gradedAt: daysAgo(0, index * 3 + 1),
-    href: `/grading/assignments/graded-${index + 1}`,
-  })),
-};
-
 export function GradingHomeFixture() {
-  return <GradingHomeView destinations={[{ key: 'queue', href: '/grading/queue' }, { key: 'assessments', href: '/grading/assessments' }, { key: 'reports', href: '/grading/reports' }]} overview={GRADING_OVERVIEW} />;
+  return <GradingHomeView workload={{ items: workload.slice(0, 5), summary: { pending: 63, completed: 2, exams: 1, assignments: 62 } }} />;
 }
 
 /** `/grading/assignments/sub-…`: the workbench for a queue fixture submission, with its titles and "Next in queue". */

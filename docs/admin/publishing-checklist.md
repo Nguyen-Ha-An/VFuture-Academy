@@ -3,7 +3,7 @@
 1. Select Central or the owning school in Admin. Ownership controls who may edit; audience independently controls who may learn or view.
 2. Open CMS, create or open content, and use Studio for courses/media. Save the draft explicitly.
 3. Submit the current saved revision from CMS. This freezes source, ownership, audience, asset/bank references and notebook dependencies.
-4. In `/admin/reviews`, a Central Reviewer opens **Read submitted version**. Inspect the immutable source preview and the changes from the previous publication, including audience.
+4. In `/studio/reviews`, a Central Reviewer opens **Read submitted version**. Inspect the immutable source preview and the changes from the previous publication, including audience.
 5. Request changes or approve with a decision note. Central may review its own work; the action is explicit and audited.
 6. Publish the approved revision. Courses use the Studio publishing checklist/compiler; other supported types publish from review. Existing publisher APIs are guarded by the same PostgreSQL review transaction.
 

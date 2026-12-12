@@ -13,7 +13,8 @@ import type { Permission } from '@/lib/permissions';
 const mocks = vi.hoisted(() => ({
   adminPageContext: vi.fn(),
   adminWorkspacePageContext: vi.fn(),
-  adminDashboard: vi.fn(),
+  managementRead: vi.fn(),
+  missingTeacherCourses: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`); }),
   forbidden: vi.fn(() => { throw new Error('forbidden:403'); }),
   locale: 'en',
@@ -29,7 +30,8 @@ vi.mock('@/features/admin/context', () => ({
   adminPageContext: mocks.adminPageContext,
   adminWorkspacePageContext: mocks.adminWorkspacePageContext,
 }));
-vi.mock('@/features/admin/dashboard', () => ({ adminDashboard: mocks.adminDashboard }));
+vi.mock('@/features/admin/management', () => ({ managementRead: mocks.managementRead }));
+vi.mock('@/features/teaching/teacher-summaries', () => ({ missingTeacherCourses: mocks.missingTeacherCourses }));
 
 import AdminPage from '@/app/admin/page';
 
@@ -54,7 +56,8 @@ describe('Administration entry point', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.locale = 'en';
-    mocks.adminDashboard.mockResolvedValue({ members: 2, schools: 1, recentActivity: [] });
+    mocks.managementRead.mockResolvedValue([]);
+    mocks.missingTeacherCourses.mockResolvedValue([]);
   });
 
   it('sends a course.publish publisher to enrollment-version migration instead of a dead end', async () => {
@@ -62,7 +65,7 @@ describe('Administration entry point', () => {
 
     await expect(AdminPage()).rejects.toThrow('redirect:/admin/enrollment-migration');
     expect(mocks.adminPageContext).not.toHaveBeenCalled();
-    expect(mocks.adminDashboard).not.toHaveBeenCalled();
+    expect(mocks.managementRead).not.toHaveBeenCalled();
   });
 
   it('keeps the overview behind admin.access', async () => {
@@ -72,7 +75,8 @@ describe('Administration entry point', () => {
     await AdminPage();
 
     expect(mocks.adminPageContext).toHaveBeenCalled();
-    expect(mocks.adminDashboard).toHaveBeenCalled();
+    expect(mocks.managementRead).not.toHaveBeenCalled();
+    expect(mocks.missingTeacherCourses).not.toHaveBeenCalled();
   });
 
   it('still refuses the overview when the strict context denies it', async () => {
@@ -83,7 +87,7 @@ describe('Administration entry point', () => {
     });
 
     await expect(AdminPage()).rejects.toThrow('forbidden:403');
-    expect(mocks.adminDashboard).not.toHaveBeenCalled();
+    expect(mocks.managementRead).not.toHaveBeenCalled();
   });
 
   it('does not loop when a narrow operator has no other administrative destination', async () => {
@@ -97,64 +101,34 @@ describe('Administration entry point', () => {
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
-  it('renders KPIs in a description list and offers "Invite member" only with membership.manage', async () => {
-    mocks.adminWorkspacePageContext.mockResolvedValue(context(['admin.access', 'member.read', 'membership.manage']));
-    mocks.adminPageContext.mockResolvedValue(context(['admin.access', 'member.read', 'membership.manage']));
-
+  it('reads pending invitations only with membership.manage and member.read', async () => {
+    const authorized = context(['admin.access', 'member.read', 'membership.manage']);
+    mocks.adminWorkspacePageContext.mockResolvedValue(authorized);
+    mocks.adminPageContext.mockResolvedValue(authorized);
+    mocks.managementRead.mockResolvedValue([{ id: 'invite-1', email: 'person@example.test', expiresAt: '2026-12-14T00:00:00Z', branchId: 'ans' }]);
     const html = render(await AdminPage());
-
-    expect(html).toMatch(/<dt[^>]*>.*Members.*<\/dt><dd[^>]*><span[^>]*>2<\/span>/);
-    expect(html).toContain('href="/admin/users?invite=1"');
-    expect(html).toContain('Invite member');
-
-    mocks.adminWorkspacePageContext.mockResolvedValue(context(['admin.access', 'member.read']));
-    mocks.adminPageContext.mockResolvedValue(context(['admin.access', 'member.read']));
-    expect(render(await AdminPage())).not.toContain('invite=1');
+    expect(mocks.managementRead).toHaveBeenCalledExactlyOnceWith(authorized, 'pendingInvitations');
+    expect(html).toContain('href="/admin/users?invitationId=invite-1"');
+    expect(html).toContain('person@example.test');
+    expect(mocks.missingTeacherCourses).not.toHaveBeenCalled();
+    for (const permission of ['member.read', 'membership.manage'] as const) {
+      mocks.adminPageContext.mockResolvedValue(context(['admin.access', permission]));
+      expect(render(await AdminPage())).not.toContain('person@example.test');
+    }
+    expect(mocks.managementRead).toHaveBeenCalledTimes(1);
   });
 
-  it('renders readable labels in recent activity', async () => {
-    mocks.adminWorkspacePageContext.mockResolvedValue(context(['admin.access']));
-    mocks.adminPageContext.mockResolvedValue(context(['admin.access']));
-    mocks.adminDashboard.mockResolvedValue({
-      members: 2,
-      schools: 1,
-      recentActivity: [{
-        id: 'audit-1',
-        action: 'invitation.revoke',
-        actorId: 'operator',
-        targetType: 'invitation',
-        targetId: 'invite-1',
-        at: '2026-09-06T00:00:00.000Z',
-      }],
-    });
-
-    const html = render(await AdminPage());
-
-    expect(html).toContain('Invitation revoked');
-    expect(html).not.toContain('invitation.revoke');
-  });
-
-  it('passes the server locale to recent activity formatting', async () => {
+  it('passes the active scope and locale to the teacher read and isolates a failed invitation read', async () => {
     mocks.locale = 'vi';
-    mocks.adminWorkspacePageContext.mockResolvedValue(context(['admin.access']));
-    mocks.adminPageContext.mockResolvedValue(context(['admin.access']));
-    mocks.adminDashboard.mockResolvedValue({
-      members: 2,
-      schools: 1,
-      recentActivity: [{
-        id: 'audit-1',
-        action: 'invitation.revoke',
-        actorId: 'operator',
-        targetType: 'invitation',
-        targetId: 'invite-1',
-        at: '2026-09-06T00:00:00.000Z',
-      }],
-    });
-
+    const authorized = context(['admin.access', 'branch.read', 'teaching.assignment.manage', 'member.read', 'membership.manage']);
+    mocks.adminWorkspacePageContext.mockResolvedValue(authorized);
+    mocks.adminPageContext.mockResolvedValue(authorized);
+    mocks.managementRead.mockRejectedValue(new Error('database'));
+    mocks.missingTeacherCourses.mockResolvedValue([{ branchId: 'ans', branchName: 'ANS', courseId: 'python', title: 'Python cơ bản', href: '/admin/branches/ans?tab=courses' }]);
     const html = render(await AdminPage());
-
-    // Vietnamese verb in lower case after the actor, without the repeated type word.
-    expect(html).toContain('đã thu hồi lời mời');
-    expect(html).not.toContain('lời mời Lời mời');
+    expect(mocks.missingTeacherCourses).toHaveBeenCalledExactlyOnceWith(authorized, 'vi');
+    expect(html).toContain('Python cơ bản');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('Không có lời mời đang chờ.');
   });
 });

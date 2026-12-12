@@ -3,7 +3,9 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import messages from '@/messages/en.json';
+import en from '@/messages/en.json';
+import { staffUiTestMessages } from '@/messages/staff-ui';
+const messages = staffUiTestMessages(en, 'en');
 
 vi.mock('@/features/instructor-grading/ExamsWorkspace', () => ({ ExamsWorkspace: () => <p>EXAMS_WORKSPACE</p> }));
 
@@ -63,6 +65,7 @@ describe('assessments workspace navigation', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Course' }), { target: { value: 'course-b' } });
     expect(window.location.search).toContain('tab=assignments');
     expect(window.location.search).toContain('courseId=course-b');
+    expect(screen.getByText('Feedback and decision only')).toBeVisible();
     expect(window.location.search).toContain('source=report');
   });
 

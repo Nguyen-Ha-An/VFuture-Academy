@@ -95,8 +95,8 @@ describe("StaffCommandMenu trigger", () => {
     const trigger = screen.getByRole("button", { name: "Search" });
     expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveTextContent("Search…");
-    expect(trigger.querySelector("kbd")).toHaveAttribute("aria-hidden", "true");
+    expect(trigger).toHaveTextContent("");
+    expect(trigger.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -104,18 +104,18 @@ describe("StaffCommandMenu trigger", () => {
     const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     renderMenu();
     expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("aria-keyshortcuts", "Meta+K");
-    expect(screen.getByRole("button", { name: "Search" }).querySelector("kbd")).toHaveTextContent("⌘K");
+    expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("title", "Search (⌘K)");
     cleanup();
     platform.mockReturnValue("Win32");
     renderMenu();
-    expect(screen.getByRole("button", { name: "Search" }).querySelector("kbd")).toHaveTextContent("Ctrl K");
+    expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("aria-keyshortcuts", "Control+K");
   });
 
   it("opens the lazily loaded dialog from the trigger", async () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     const dialog = await screen.findByRole("dialog", { name: "Command menu" });
-    expect(within(dialog).getByRole("combobox")).toHaveAttribute("placeholder", "Type a page or action…");
+    expect(within(dialog).getByRole("combobox")).toHaveAttribute("placeholder", "Type a page or preference…");
     // The modal hides the rest of the page from assistive tech while open.
     expect(screen.getByRole("button", { name: "Search", hidden: true })).toHaveAttribute("aria-expanded", "true");
   });
@@ -160,13 +160,13 @@ describe("StaffCommandMenu shortcut", () => {
 
 describe("StaffCommandDialog content", () => {
   it("lists the workspace navigation with child sections, other workspaces and preferences", async () => {
-    renderMenu({ permissions: ["course.read", "content.read", "content.review", "media.upload"] });
+    renderMenu({ permissions: ["course.read", "content.read", "content.review", "media.upload", "resource.edit"] });
     const dialog = await openPalette();
     expect(within(dialog).getByText("Go to")).toBeInTheDocument();
-    for (const name of ["Overview", "Courses", "Content library", "Resources", "Media", "Review queue", "Add MCP"]) expect(option(name)).toBeInTheDocument();
+    for (const name of ["Home", "Courses", "Library", "Resources", "Media", "Reviews", "Integrations"]) expect(option(name)).toBeInTheDocument();
     expect(within(dialog).getByText("Workspaces")).toBeInTheDocument();
-    expect(option("Assessment & grading")).toBeInTheDocument();
-    expect(option("Administration")).toBeInTheDocument();
+    expect(option("Teaching")).toBeInTheDocument();
+    expect(option("Admin")).toBeInTheDocument();
     // Same list as the sidebar switcher: the active workspace too, marked current.
     expect(screen.getByRole("option", { name: /^Studio\s*Current$/ })).toBeInTheDocument();
     // With no data-theme on a .vf-staff root, "system" is marked as the current choice.
@@ -178,33 +178,34 @@ describe("StaffCommandDialog content", () => {
     renderMenu({ permissions: ["course.read"], entries: { studio: "/studio", grading: null, admin: null } });
     const dialog = await openPalette();
     expect(option("Courses")).toBeInTheDocument();
-    expect(option("Add MCP")).toBeInTheDocument();
-    expect(option("Review queue")).not.toBeInTheDocument();
-    expect(option("Question Bank")).not.toBeInTheDocument();
+    expect(option("Integrations")).toBeInTheDocument();
+    expect(option("Reviews")).not.toBeInTheDocument();
+    for (const name of ["Resources", "Media", "Projects", "Opportunities"]) expect(option(name)).not.toBeInTheDocument();
+    expect(option("Question bank")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Workspaces")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Quick actions")).not.toBeInTheDocument();
     for (const name of ["New course", "Invite member", "Grade next submission"]) expect(option(name)).not.toBeInTheDocument();
   });
 
-  it("offers only the quick actions the permissions allow", async () => {
+  it("omits redundant shortcuts even for privileged users", async () => {
     renderMenu({ permissions: ["course.read", "course.create"] });
     await openPalette();
-    expect(option("New course")).toBeInTheDocument();
+    expect(option("New course")).not.toBeInTheDocument();
     expect(option("Invite member")).not.toBeInTheDocument();
     expect(option("Grade next submission")).not.toBeInTheDocument();
     cleanup();
 
     renderMenu({ workspace: "admin", permissions: ["admin.access", "member.read", "membership.manage"] });
     await openPalette();
-    expect(option("Invite member")).toBeInTheDocument();
+    expect(option("Invite member")).not.toBeInTheDocument();
     expect(option("New course")).not.toBeInTheDocument();
     cleanup();
 
     mocks.pathname = "/grading";
     renderMenu({ workspace: "grading", permissions: ["submission.grade"] });
     await openPalette();
-    expect(option("Grade next submission")).toBeInTheDocument();
-    expect(option("Grading queue")).toBeInTheDocument();
+    expect(option("Grade next submission")).not.toBeInTheDocument();
+    expect(option("Grading")).toBeInTheDocument();
   });
 
   it("finds Vietnamese items with and without diacritics, and English terms from the other locale", async () => {
@@ -214,15 +215,15 @@ describe("StaffCommandDialog content", () => {
     const input = within(dialog).getByRole("combobox");
 
     fireEvent.change(input, { target: { value: "duyet" } });
-    await waitFor(() => expect(option("Hàng đợi duyệt")).toBeInTheDocument());
+    await waitFor(() => expect(option("Duyệt nội dung")).toBeInTheDocument());
     expect(option("Khoá học")).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "duyệt" } });
-    await waitFor(() => expect(option("Hàng đợi duyệt")).toBeInTheDocument());
+    await waitFor(() => expect(option("Duyệt nội dung")).toBeInTheDocument());
 
     fireEvent.change(input, { target: { value: "courses" } });
     await waitFor(() => expect(option("Khoá học")).toBeInTheDocument());
-    expect(option("Hàng đợi duyệt")).not.toBeInTheDocument();
+    expect(option("Duyệt nội dung")).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "giao dien toi" } });
     await waitFor(() => expect(option("Giao diện tối")).toBeInTheDocument());
@@ -258,19 +259,12 @@ describe("StaffCommandDialog actions", () => {
     });
     renderMenu();
     await openPalette();
-    fireEvent.click(option("Assessment & grading")!);
+    fireEvent.click(option("Teaching")!);
     await waitFor(() => expect(mocks.requestNavigation).toHaveBeenCalled());
     await act(async () => {});
     expect(dialogsAtGuard).toEqual([null]);
     expect(mocks.push).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toHaveFocus());
-  });
-
-  it("links quick actions to their existing routes", async () => {
-    renderMenu({ workspace: "admin", permissions: ["admin.access", "membership.manage"] });
-    await openPalette();
-    fireEvent.click(option("Invite member")!);
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/admin/users?invite=1"));
   });
 
   it("skips the guard when choosing the page already shown", async () => {
