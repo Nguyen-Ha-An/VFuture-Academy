@@ -14,6 +14,7 @@ import {
 } from './files-client';
 import type { ResourceDatabase } from './service';
 import { ACADEMY_FILES_RESOURCE_ID } from './files-pilot-config';
+import { isoRevisionTimestamp } from '@/features/content-review/revision';
 
 export const MAX_ACADEMY_PILOT_PDF_BYTES = 4 * 1024 * 1024;
 const MAX_FORM_BYTES = MAX_ACADEMY_PILOT_PDF_BYTES + 32 * 1024;
@@ -85,8 +86,8 @@ export function createResourceFilesPilot(database: ResourceDatabase, files: Acad
     return parsed.data;
   }
 
-  async function currentPublicResource(id: string) {
-    const result = await database.from('resources').select('id,document,status,branch_scope,ownership_kind')
+  async function currentPublicResource(id: string, expectedRevision?: string) {
+    const result = await database.from('resources').select('id,document,status,branch_scope,ownership_kind,updated_at')
       .eq('id', id).eq('status', 'published').eq('branch_scope->>scope', 'global')
       .eq('ownership_kind', 'central').maybeSingle();
     if (result.error) throw dbFailure();
@@ -96,6 +97,12 @@ export function createResourceFilesPilot(database: ResourceDatabase, files: Acad
     }).safeParse(result.data);
     if (!row.success || row.data.id !== id || row.data.document.id !== id
       || (row.data.document.branchScope && row.data.document.branchScope.scope !== 'global')) throw unavailable();
+    if (expectedRevision) {
+      const revision = z.object({ updated_at: z.string() }).safeParse(result.data);
+      if (!revision.success || JSON.stringify(isoRevisionTimestamp(revision.data.updated_at)) !== expectedRevision) {
+        throw new ApiError(412, 'RESOURCE_CHANGED', 'Reload the resource before withdrawing the PDF');
+      }
+    }
     return row.data.document;
   }
 
@@ -116,7 +123,7 @@ export function createResourceFilesPilot(database: ResourceDatabase, files: Acad
   }
 
   async function sync(id: string, row: PilotRow): Promise<ResourceFilesState> {
-    if (!row.release_id || !row.file_id) return persistedState(row);
+    if (row.withdrawn || !row.release_id || !row.file_id) return persistedState(row);
     const release = await files.status(row.release_id);
     if (release.status === 'published') {
       const releaseUrl = academyFilesReleaseUrl(id);
@@ -148,10 +155,20 @@ export function createResourceFilesPilot(database: ResourceDatabase, files: Acad
       return row ? sync(id, row) : persistedState(null);
     },
 
+    async withdrawPdf(id: string, expectedRevision: string): Promise<ResourceFilesState> {
+      if (!isAcademyFilesPilot(id)) throw unavailable();
+      await currentPublicResource(id, expectedRevision);
+      await this.holdBeforeUnpublish(id);
+      return persistedState(await load(id));
+    },
+
     async holdBeforeUnpublish(id: string) {
       if (!isAcademyFilesPilot(id)) return;
       const row = await load(id);
-      if (!row?.release_id || row.withdrawn) return;
+      if (!row || row.withdrawn) return;
+      if (!row.release_id) {
+        throw new ApiError(409, 'FILES_RELEASE_PENDING', 'Resolve the pending upload before changing the audience');
+      }
       const release = await files.status(row.release_id);
       if (release.status === 'published') {
         await files.holdRelease(id, row.release_id);
@@ -184,6 +201,7 @@ export function createResourceFilesPilot(database: ResourceDatabase, files: Acad
       if (row.sha256 !== sha256 || row.size_bytes !== file.size || row.file_name !== file.name) {
         throw new ApiError(409, 'FILES_PILOT_CONFLICT', 'Resume this pilot with the original PDF and filename');
       }
+      if (row.withdrawn) return persistedState(row);
       if (row.release_id) return sync(id, row);
       let fileId = row.file_id;
       if (!fileId) {

@@ -27,7 +27,7 @@ Configure `ACADEMY_FILES_PILOT_RESOURCE_ID=files-stage4-pilot`, `ACADEMY_FILES_P
 
 1. In Studio, submit one synthetic PDF for Files review. Confirm the resource journal binds one operation ID, source reference `academy/resource/files-stage4-pilot`, immutable file ID, byte count and SHA-256. Retry an interrupted upload with the same file and filename; confirm Files returns the same result.
 2. After a Files publisher approves the release, verify the canonical signed-out Academy resource shows the PDF link and the Files open route returns exact fixture bytes and digest.
-3. Use the normal Studio unpublish action. Confirm Academy calls Files hold first; the mutation remains blocked while a release is still in review. After hold succeeds, confirm the source resource becomes unpublished and the same Files URL returns 404. Retry the source mutation after a simulated lost hold response and confirm the same release remains held.
+3. Use **Withdraw public PDF** in Studio. Confirm the original Files URLs return 404 and that retrying the hold after a lost response keeps the version held. To remove the Academy page from public access, create a revision with **Selected branches**, choose only the synthetic school and submit it for Central review. Verify that approval blocks on a pending Files review or failed hold. After approval, confirm the signed-out Academy resource API returns 404 and the intended school retains access.
 4. Republish the resource only after an authorized publisher decision and a new Files release version. Do not reuse the withdrawn/held version.
 5. Verify rollback retains the compatibility reader, record exact Academy/Files revisions, and keep the write flag disabled until the hosted acceptance evidence is reviewed.
 
