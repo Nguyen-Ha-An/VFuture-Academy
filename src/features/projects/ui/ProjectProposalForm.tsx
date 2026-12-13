@@ -14,7 +14,7 @@ import { RESERVED_PROJECT_IDS, slugifyProjectId } from '@/features/projects/ids'
 import { routes } from '@/lib/routes';
 import { CoverUploadError, PROJECT_COVER_TYPES, uploadProjectCover, type UploadedCover } from './cover-upload';
 import { urlHostname } from './form-utils';
-import { readableProjectId, type ProjectFilterOption } from './project-bench-model';
+import { readableProjectId, type ProjectFilterOption, type ProjectBenchFilter } from './project-bench-model';
 
 export const MAX_PROPOSAL_LINKS = 20;
 
@@ -23,7 +23,7 @@ type LinkRow = { key: number; label: string; url: string; error: boolean };
 type CoverState =
   | { status: 'idle' }
   | { status: 'uploading'; file: File; percent: number; controller: AbortController }
-  | { status: 'failed'; file: File; message: string }
+  | { status: 'failed'; file: File; message: string; replacing: boolean }
   | { status: 'done'; asset: UploadedCover; preview: string };
 
 const TITLE_MAX = 200;
@@ -53,7 +53,8 @@ async function errorOf(response: Response): Promise<{ code?: string; message?: s
  * language only, an optional other-language version, a link derived from the
  * title, skill/course pickers, a real cover upload and labelled link rows.
  */
-export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
+export function ProjectProposalForm({ locale, courseOptions, skillOptions, filter = {} }: {
+  filter?: ProjectBenchFilter;
   locale: Locale;
   courseOptions: readonly ProjectFilterOption[];
   skillOptions: readonly ProjectFilterOption[];
@@ -101,6 +102,9 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
   const [fieldErrors, setFieldErrors] = useState<{ title?: boolean; summary?: boolean }>({});
   const linkKey = useRef(0);
   const previewRef = useRef<string | null>(null);
+  const activeUpload = useRef<AbortController | null>(null);
+  const savedCover = useRef<Extract<CoverState, { status: 'done' }> | null>(null);
+  const sending = useRef(false);
   const coverGroup = useRef<HTMLDivElement>(null);
   // Element to focus once the render that reveals it has committed.
   const focusTarget = useRef<string | null>(null);
@@ -108,6 +112,8 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
   const slug = customSlug ?? slugifyProjectId(title);
 
   useEffect(() => () => {
+    activeUpload.current?.abort();
+    activeUpload.current = null;
     if (previewRef.current) URL.revokeObjectURL?.(previewRef.current);
   }, []);
 
@@ -136,6 +142,8 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
       return;
     }
     const controller = new AbortController();
+    activeUpload.current?.abort();
+    activeUpload.current = controller;
     if (focusStaysInCover()) focusTarget.current = ids.coverCancel;
     setCover({ status: 'uploading', file, percent: 0, controller });
     uploadProjectCover(file, {
@@ -144,22 +152,34 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
         ? { ...current, percent }
         : current),
     }).then((asset) => {
+      if (controller.signal.aborted || activeUpload.current !== controller) return;
       if (focusStaysInCover()) focusTarget.current = ids.cover;
       const preview = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : asset.url;
       setPreview(preview.startsWith('blob:') ? preview : null);
-      setCover({ status: 'done', asset, preview });
+      savedCover.current = { status: 'done', asset, preview };
+      setCover(savedCover.current);
+      activeUpload.current = null;
     }).catch((error: unknown) => {
+      if (activeUpload.current !== controller) return;
+      activeUpload.current = null;
       if (focusStaysInCover()) focusTarget.current = ids.cover;
       if (error instanceof CoverUploadError && error.code === 'UPLOAD_CANCELLED') {
-        setCover({ status: 'idle' });
+        setCover(savedCover.current ?? { status: 'idle' });
         return;
       }
-      setCover({ status: 'failed', file, message: t('coverError') });
+      setCover({ status: 'failed', file, message: t('coverError'), replacing: Boolean(savedCover.current) });
     });
   };
 
+  const cancelUpload = () => {
+    activeUpload.current?.abort();
+    activeUpload.current = null;
+    focusTarget.current = ids.cover;
+    setCover(savedCover.current ?? { status: 'idle' });
+  };
+
   const removeCover = () => {
-    if (cover.status === 'uploading') cover.controller.abort();
+    savedCover.current = null;
     focusTarget.current = ids.cover;
     setPreview(null);
     setCover({ status: 'idle' });
@@ -208,7 +228,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || cover.status === 'uploading') return;
+    if (sending.current || cover.status === 'uploading' || cover.status === 'failed') return;
     setFailure(null);
 
     // The fields keep what was typed (an emptied field would fall back to the browser's own
@@ -257,6 +277,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
       members: [],
     };
 
+    sending.current = true;
     setPending(true);
     try {
       const response = await fetch('/api/v1/projects', {
@@ -268,16 +289,21 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
         const error = await errorOf(response);
         if (response.status === 409 && error.code === 'PROJECT_EXISTS') {
           showLinkError(t('linkTaken', { suggestion: nextSlug(slug) }));
+          sending.current = false;
           setPending(false);
           return;
         }
         // Server messages are English and technical; the learner always sees the localized message.
         setFailure(t('error'));
+        sending.current = false;
         setPending(false);
         return;
       }
-      router.push(routes.learner.project(slug, { submitted: 1 }));
+      const confirmation = await response.json() as { data?: { id?: unknown } };
+      if (confirmation.data?.id !== slug) throw new Error('Missing project confirmation');
+      router.push(routes.learner.project(slug, { ...filter, submitted: 1 }));
     } catch {
+      sending.current = false;
       setFailure(t('error'));
       setPending(false);
     }
@@ -285,12 +311,12 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
 
   const dirty = Boolean(title || summary || otherTitle || otherSummary || skills.length || courses.length || links.length || cover.status !== 'idle' || customSlug);
   useSupportUnsaved(dirty && !pending, t('unsavedConfirm'));
-  const coverBusy = cover.status === 'uploading';
+  const coverBusy = cover.status === 'uploading' || cover.status === 'failed';
   const writtenIn = t('writtenIn', { language: locale });
 
   return (
-    <form className="canvas-page canvas-support-proposal vf-proposal" aria-label={t('title')} onSubmit={submit}>
-      <fieldset className="vf-proposal-section">
+    <form className="canvas-page canvas-support-proposal vf-proposal" aria-label={t('title')} aria-busy={pending} onSubmit={submit}>
+      <fieldset className="vf-proposal-section" disabled={pending}>
         <legend className="vf-proposal-legend">{t('sections.idea')}</legend>
         <p id={ids.writtenIn} className="vf-meta">{writtenIn}</p>
         <div className="vf-proposal-field">
@@ -339,7 +365,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
         </div>
       </fieldset>
 
-      <fieldset className="vf-proposal-section">
+      <fieldset className="vf-proposal-section" disabled={pending}>
         <legend className="vf-proposal-legend">{t('sections.connections')}</legend>
         <MultiCombobox
           label={t('skillsField')}
@@ -365,7 +391,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
         />
       </fieldset>
 
-      <fieldset className="vf-proposal-section">
+      <fieldset className="vf-proposal-section" disabled={pending}>
         <legend className="vf-proposal-legend">{t('sections.media')}</legend>
         <div ref={coverGroup} className="vf-proposal-cover" role="group" aria-labelledby={ids.coverHeading} aria-describedby={ids.coverHelp}>
           <p id={ids.coverHeading} className="vf-proposal-sublabel">{t('coverField')}</p>
@@ -389,7 +415,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
           {coverProblem ? <p role="alert" className="vf-proposal-error">{coverProblem}</p> : null}
           <div className="vf-proposal-actions-inline">
             {cover.status === 'uploading' ? (
-              <CanvasButton variant="secondary" id={ids.coverCancel} type="button" className="vf-btn vf-btn-lg" onClick={() => cover.controller.abort()}>{t('coverCancel')}</CanvasButton>
+              <CanvasButton variant="secondary" id={ids.coverCancel} type="button" className="vf-btn vf-btn-lg" onClick={cancelUpload}>{t('coverCancel')}</CanvasButton>
             ) : (
               <label className="vf-btn vf-btn-lg vf-proposal-file">
                 {cover.status === 'done' ? t('coverReplace') : t('coverUpload')}
@@ -407,6 +433,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
               </label>
             )}
             {cover.status === 'failed' ? <CanvasButton variant="secondary" type="button" className="vf-btn vf-btn-lg" onClick={() => startUpload(cover.file)}>{t('coverRetry')}</CanvasButton> : null}
+            {cover.status === 'failed' && cover.replacing && <CanvasButton variant="secondary" type="button" onClick={cancelUpload}>{t('coverCancel')}</CanvasButton>}
             {cover.status === 'done' || cover.status === 'failed' ? <CanvasButton variant="secondary" type="button" className="vf-btn vf-btn-ghost vf-btn-lg" onClick={removeCover}>{t('coverRemove')}</CanvasButton> : null}
           </div>
         </div>
@@ -455,7 +482,7 @@ export function ProjectProposalForm({ locale, courseOptions, skillOptions }: {
 
       <div className="vf-proposal-submit">
         <CanvasButton type="submit" className="vf-btn vf-btn-primary vf-btn-lg" disabled={pending || coverBusy}>{pending ? t('submitting') : t('submit')}</CanvasButton>
-        <Link href={routes.learner.projects()} className="vf-btn vf-btn-ghost vf-btn-lg">{t('cancel')}</Link>
+        {!pending && <Link href={routes.learner.projects(filter)} className="vf-btn vf-btn-ghost vf-btn-lg">{t('cancel')}</Link>}
         {failure ? <p role="alert" className="vf-proposal-error">{failure}</p> : null}
       </div>
     </form>

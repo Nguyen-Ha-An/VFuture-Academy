@@ -18,7 +18,8 @@ vi.mock('next-intl/server', () => ({ getLocale: vi.fn().mockResolvedValue('en'),
 }) }));
 vi.mock('@/features/teaching/assignments', () => ({ getCourseTeachers: mocks.getCourseTeachers }));
 vi.mock('@/lib/auth', () => ({ requireUser: mocks.requireUser }));
-vi.mock('@/features/coursework/service', () => ({ listCourseTasks: vi.fn(async () => []), listCourseResults: vi.fn(async () => []), listLearningAnnouncements: vi.fn(async () => []), listLearningCalendar: vi.fn(async () => ({ events: [] })) }));
+vi.mock('@/features/learner/summary', () => ({ recentLessonActivity: async () => new Map() }));
+vi.mock('@/features/coursework/service', () => ({ listActionTasks: vi.fn(async () => []), listCourseResults: vi.fn(async () => []), listLearningAnnouncements: vi.fn(async () => []), listLearningCalendar: vi.fn(async () => ({ events: [] })) }));
 vi.mock('@/features/catalog/service', () => ({ getCourse: mocks.getCourse, listCatalog: mocks.listCatalog }));
 vi.mock('@/features/learner/ui/EnrollButton', () => ({ EnrollButton: ({ prerequisites = [] }: { prerequisites?: Array<{ id: string; label: string }> }) => <button data-prerequisites={prerequisites.map((course) => `${course.id}=${course.label}`).join(',')}>Enroll</button> }));
 import LearnerCoursePage from '@/app/app/courses/[courseId]/page';
@@ -52,7 +53,7 @@ describe('learner course overview', () => {
     mocks.getCourse.mockResolvedValue(course({ status: 'active' }));
     render(await LearnerCoursePage({ params: Promise.resolve({ courseId: 'course-1' }), searchParams: Promise.resolve({ view: 'modules' }) }));
     const row = screen.getByRole('link', { name: /first.*Lesson.*Required.*Completed/i });
-    expect(row).toHaveAttribute('href', '/app/courses/course-1/items/first');
+    expect(row).toHaveAttribute('href', '/app/courses/course-1/items/first?view=modules');
     expect(within(row).getByText('Completed')).toBeVisible();
   });
   it('returns to the normalized catalog context without an oversized heading', async () => {
@@ -63,6 +64,7 @@ describe('learner course overview', () => {
     } as Parameters<typeof LearnerCoursePage>[0]));
 
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumbs' })).getByRole('link', { name: 'Courses' })).toHaveAttribute('href', '/app/courses?tab=discover&level=foundation&language=en');
+    expect(screen.getByRole('link', { name: 'Continue learning' })).toHaveAttribute('href', '/app/courses/course-1/items/second?tab=discover&level=foundation&language=en');
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveClass('sm:text-5xl');
   });
 
@@ -124,8 +126,8 @@ describe('learner course overview', () => {
     expect(disclosure).toHaveAttribute('open');
     const required = within(disclosure).getByRole('link', { name: /first.*Lesson.*Required.*Completed/i });
     const optional = within(disclosure).getByRole('link', { name: /second.*Lesson.*Optional.*Not started/i });
-    expect(required).toHaveAttribute('href', '/app/courses/course-1/items/first');
-    expect(optional).toHaveAttribute('href', '/app/courses/course-1/items/second');
+    expect(required).toHaveAttribute('href', '/app/courses/course-1/items/first?view=modules');
+    expect(optional).toHaveAttribute('href', '/app/courses/course-1/items/second?view=modules');
     await user.click(disclosure.querySelector('summary')!);
     expect(disclosure).not.toHaveAttribute('open');
     expect(required).not.toBeVisible();

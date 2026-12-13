@@ -28,12 +28,12 @@ import {
 import { supabaseService } from '@/lib/supabase/server';
 import { submissionAuditSnapshot } from './audit-snapshot';
 import { allowedSubmissionUrl } from './constraints';
+import { assignmentAction } from './assignment-action';
 import {
   assignmentId,
   compareAssignmentTimestamps,
   QUEUE_STATUS_FILTERS,
   type QueueStatusFilter,
-  type AssignmentAction,
   type AssignmentLocator,
   type AssignmentSessionResult,
   type AssignmentSubmitResult,
@@ -221,7 +221,6 @@ const submissionStatuses = new Set<LearnerSubmissionStatus>([
   'approved',
   'changes_requested',
 ]);
-const MAX_ASSIGNMENT_ATTEMPTS = 20;
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -633,36 +632,7 @@ export function createSubmissionsService(dependencies: SubmissionServiceDependen
     const validSubmissions = submissions
       .filter((entry): entry is LearnerAssignmentSubmission => entry !== null)
       .sort((left, right) => right.attemptNo - left.attemptNo);
-    const attemptsUsed = validSubmissions.reduce((maximum, entry) => Math.max(maximum, entry.attemptNo), 0);
-    let action: AssignmentAction;
-    if (validSubmissions.some(({ grade }) => grade?.decision === 'approved')) {
-      action = { allowed: false, reason: 'approved' };
-    } else if (attemptsUsed >= MAX_ASSIGNMENT_ATTEMPTS) {
-      action = { allowed: false, reason: 'attempt_limit' };
-    } else if (!validSubmissions.length) {
-      action = { allowed: true, kind: 'initial', expectedLatestSubmissionId: null, nextAttemptNo: 1 };
-    } else if (context.settings.resubmission === 'until_approved') {
-      action = {
-        allowed: true,
-        kind: 'revision',
-        expectedLatestSubmissionId: validSubmissions[0].submissionId,
-        nextAttemptNo: attemptsUsed + 1,
-      };
-    } else if (context.settings.resubmission === 'once'
-      && attemptsUsed < 2
-      && validSubmissions[0].grade?.decision === 'changes_requested') {
-      action = {
-        allowed: true,
-        kind: 'revision',
-        expectedLatestSubmissionId: validSubmissions[0].submissionId,
-        nextAttemptNo: attemptsUsed + 1,
-      };
-    } else {
-      action = {
-        allowed: false,
-        reason: context.settings.resubmission === 'once' && attemptsUsed < 2 ? 'awaiting_review' : 'policy',
-      };
-    }
+    const { attemptsUsed, action } = assignmentAction(context.settings.resubmission, validSubmissions);
     return { locator, courseVersionId: context.courseVersionId, attemptsUsed, submissions: validSubmissions, action };
   }
 

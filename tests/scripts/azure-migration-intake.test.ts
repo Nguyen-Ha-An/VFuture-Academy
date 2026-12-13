@@ -8,7 +8,7 @@ it.each(['._0001_identity.sql','_0001_identity.sql','.0001_identity.sql','.hidde
 it('appends both Files journals and the staff migrations after the fixed teacher release and repairs',()=>{
   const names=readdirSync(new URL('../../supabase/migrations/',import.meta.url));
   const eligible=ownedMigrationNames(names);
-  expect(eligible).toHaveLength(74);
+  expect(eligible).toHaveLength(75);
   expect(eligible.slice(54,59)).toEqual(['20261106010000_course_teaching_assignments.sql','20261106011000_exam_teaching_scope.sql','20261106020000_teaching_grading_guards.sql','20261106030000_teaching_report_scope.sql','20261106040000_management_teaching_scope.sql']);
   expect(eligible.slice(59)).toEqual([
     ...REPAIR_MIGRATIONS,
@@ -20,6 +20,7 @@ it('appends both Files journals and the staff migrations after the fixed teacher
     '20261212000300_invitation_reissue.sql',
     '20261212000400_teacher_summaries.sql',
     '20261212000500_staff_reports.sql',
+    '20261213000100_student_profile_update.sql',
   ]);
   expect(ownedMigrationNames([...eligible].reverse())).toEqual(eligible);
   const artifact=buildAzureSchema();

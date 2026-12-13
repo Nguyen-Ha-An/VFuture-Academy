@@ -6,6 +6,7 @@ import { Button, Input } from '@/components/ui/classic';
 import { EntranceShell } from '@/features/workspace-ui/auth/EntranceShell';
 import { EMAIL_LINK_COOKIE, readEmailLink } from '@/lib/identity/email-link';
 import { academyBackend } from '@/lib/identity/provider';
+import { recoveryReturnPath } from '@/lib/identity/recovery-return';
 import { routes } from '@/lib/routes';
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'same-origin' };
@@ -28,7 +29,7 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
     <h1 id="email-link-title" className="text-2xl font-semibold">{t(recovery ? 'emailLink.recoveryTitle' : 'emailLink.title')}</h1>
     {result ? <>
       <p className="mt-4">{result}</p>
-      <a className="mt-4 inline-block text-primary underline" href={recovery ? routes.auth.forgotPassword() : routes.auth.login({ next: pending.next })}>
+      <a className="mt-4 inline-block text-primary underline" href={recovery ? routes.auth.forgotPassword({ next: recoveryReturnPath(pending.next) }) : routes.auth.login({ next: pending.next })}>
         {t(recovery ? 'requestNewResetLink' : 'backToLogin')}
       </a>
     </> : <>

@@ -555,7 +555,9 @@ describe('learner item player', () => {
     );
     expect(screen.getByText(messages.bench.learner.activity.activitiesRequired)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Complete activity' }));
+    expect(document.querySelector('[data-block-save="pending"]')).toHaveTextContent(messages.learner.item.marking);
     await waitFor(() => expect(screen.queryByText(messages.bench.learner.activity.activitiesRequired)).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(document.querySelector('[data-block-save="saved"]')).toHaveTextContent(messages.notebook.saved);
     expect(screen.getByText(messages.bench.learner.activity.state.completed)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2'));
   });

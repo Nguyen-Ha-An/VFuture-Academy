@@ -10,13 +10,15 @@ import { Button, Input } from '@/components/ui/classic';
 import { PendingSubmit } from '@/features/workspace-ui/auth/PendingSubmit';
 import { Kicker } from '@/features/workspace-ui/ui/primitives';
 import { navigateAfterAuth } from '@/lib/post-auth-navigation';
+import { recoveryReturnPath } from '@/lib/identity/recovery-return';
 import { routes } from '@/lib/routes';
 
 const passwordSchema = z.object({ password: z.string().min(8) });
 
 /** `bench` renders the Calibration Bench visuals (spec 4.1); without it the legacy markup is unchanged. */
-type ResetPasswordProps = { bench?: boolean; recoveryAttempt?: string };
-function LegacyResetPasswordForm({ bench = false, recoveryAttempt }: ResetPasswordProps) {
+type ResetPasswordProps = { bench?: boolean; recoveryAttempt?: string; next?: string };
+function LegacyResetPasswordForm({ bench = false, recoveryAttempt, next: requestedNext }: ResetPasswordProps) {
+  const next = recoveryReturnPath(requestedNext);
   const t = useTranslations('auth');
   const tb = useTranslations('bench.auth');
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -57,7 +59,7 @@ function LegacyResetPasswordForm({ bench = false, recoveryAttempt }: ResetPasswo
         else setServerError(t('passwordUpdateError'));
         return;
       }
-      navigateAfterAuth(routes.learner.dashboard());
+      navigateAfterAuth(next ?? routes.learner.dashboard());
     } catch {
       setServerError(t('passwordUpdateError'));
     } finally {
@@ -79,7 +81,7 @@ function LegacyResetPasswordForm({ bench = false, recoveryAttempt }: ResetPasswo
           ? <PendingSubmit className="min-h-11 w-full" disabled={submitting} label={t('updatePassword')} pendingLabel={tb('pending.updatePassword')} />
           : <Button type="submit" className="min-h-11 w-full" disabled={submitting}>{t('updatePassword')}</Button>}
       </form>
-      {linkInvalid ? <p className="mt-6 text-center text-sm text-muted-foreground"><Link href={routes.auth.forgotPassword()} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('requestNewResetLink')}</Link></p> : null}
+      {linkInvalid ? <p className="mt-6 text-center text-sm text-muted-foreground"><Link href={routes.auth.forgotPassword({ next })} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('requestNewResetLink')}</Link></p> : null}
     </section>
   );
 }

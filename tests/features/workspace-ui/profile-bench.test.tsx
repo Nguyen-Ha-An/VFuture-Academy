@@ -119,8 +119,14 @@ describe('bench learner profile', () => {
     expect(screen.getAllByText('Nothing to show yet.')).toHaveLength(2);
   });
 
-  it('hides the branch when the lookup fails instead of failing the page', async () => {
+  it('distinguishes independent learners from a failed school lookup', async () => {
     mocks.branchIdForUser.mockRejectedValue(new Error('down'));
+    wrap(await LearnerProfilePage());
+    expect(screen.queryByText('Independent learner')).toBeNull();
+    expect(screen.getByText('Branch unavailable')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    cleanup();
+    mocks.branchIdForUser.mockResolvedValue(null);
     wrap(await LearnerProfilePage());
     expect(screen.getByText('Independent learner')).toBeVisible();
   });

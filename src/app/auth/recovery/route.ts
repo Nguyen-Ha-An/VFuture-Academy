@@ -2,7 +2,8 @@ import { academyBackend } from '@/lib/identity/provider';
 import { stageEmailLink } from '@/lib/identity/email-link';
 import { authLinkRedirect } from '@/lib/identity/legacy-callback';
 import { beginPasswordReset, matchesRecoveryReceipt, recoveryAttemptPattern, recoveryCookieName, recoveryCookieOptions } from '@/lib/identity/recovery-receipt';
-import { type NextRequest, NextResponse } from 'next/server';
+import { RECOVERY_RETURN_COOKIE, recoveryReturnPath } from '@/lib/identity/recovery-return';
+import { NextRequest, NextResponse } from 'next/server';
 import { isAuthSessionMissingError, type AuthError } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { supabaseUser } from '@/lib/supabase/server';
@@ -20,7 +21,15 @@ export async function GET(request: Request) {
   if (academyBackend() === 'azure') return NextResponse.redirect(new URL('/forgot-password', request.url), 303);
   const requestUrl = new URL(request.url);
   const appUrl = authRedirectOrigin(request);
-  const expired = () => authLinkRedirect(appUrl, routes.auth.forgotPassword({ error: 'expired' }));
+  const cookie = new NextRequest(request).cookies.get(RECOVERY_RETURN_COOKIE)?.value;
+  const next = recoveryReturnPath(cookie);
+  const consumeReturn = (response: NextResponse) => {
+    if (cookie) response.cookies.set(RECOVERY_RETURN_COOKIE, '', {
+      path: routes.auth.recovery(), maxAge: 0, sameSite: 'lax', secure: appUrl.protocol === 'https:',
+    });
+    return response;
+  };
+  const expired = () => consumeReturn(authLinkRedirect(appUrl, routes.auth.forgotPassword({ error: 'expired', next })));
 
   const providerError = [
     requestUrl.searchParams.get('error_code'),
@@ -35,12 +44,13 @@ export async function GET(request: Request) {
   try {
     if (!code) {
       if (!tokenHash || otpType !== 'recovery') return expired();
-      return stageEmailLink(request, appUrl, 'recovery', tokenHash, '/app', null) ?? expired();
+      const staged = stageEmailLink(request, appUrl, 'recovery', tokenHash, next ?? routes.learner.dashboard(), null);
+      return staged ? consumeReturn(staged) : expired();
     }
     const supabase = await supabaseUser();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data?.session || !('redirectType' in data) || data.redirectType !== 'PASSWORD_RECOVERY') return expired();
-    return beginPasswordReset(appUrl, data.session);
+    return consumeReturn(beginPasswordReset(appUrl, data.session, next));
   } catch {
     return expired();
   }

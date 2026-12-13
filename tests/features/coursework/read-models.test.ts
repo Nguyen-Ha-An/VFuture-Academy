@@ -19,12 +19,18 @@ const items = [
   { item_id: 'exam-a', kind: 'exam', grading: { exam: { openAt: '2026-11-04T17:00:00Z', closeAt: '2026-11-05T17:00:00Z' }, questions: { secret: 'answer-key' } } },
 ];
 function database(extra: ConstructorParameters<typeof SupabaseStub>[0] = {}) {
-  const results: NonNullable<ConstructorParameters<typeof SupabaseStub>[0]> = { enrollments: [successful([enrollment])], course_version_outline: [successful(outline)],
+  const results: NonNullable<ConstructorParameters<typeof SupabaseStub>[0]> = { enrollments: [successful([enrollment])], course_version_outline: [successful([outline])],
     course_versions: [successful([{ id: 'pinned-v1', course_id: 'course-a' }])],
-    course_version_items: [successful(items)], assignment_schedules: [successful([])], ...extra };
+    course_version_items: [successful(items.map(item => ({ version_id: outline.version_id, ...item })))], assignment_schedules: [successful([])], ...extra };
   for (const table of ['assignment_submissions', 'exam_attempts', 'quiz_attempts'] as const) {
     if (results[table]) results[table] = results[table]!.map((result) => ({ ...result,
       data: Array.isArray(result.data) ? result.data.map((row) => ({ user_id: actor.userId, course_version_id: 'pinned-v1', branch_scope_known: false, ...row })) : result.data,
+    }));
+  }
+  for (const table of ['assignment_schedules', 'teaching_announcements']) {
+    if (results[table]) results[table] = results[table]!.map(result => ({ ...result,
+      data: Array.isArray(result.data) ? result.data.map(row => ({ branch_id: 'school-a', course_id: 'course-a',
+        course_version_id: 'pinned-v1', ...row })) : result.data,
     }));
   }
   return new SupabaseStub(results);
@@ -190,4 +196,76 @@ describe('learner coursework read models', () => {
     expect(results.every((result) => result.courseVersionId === 'pinned-v1')).toBe(true);
   });
 
+});
+
+describe('student action eligibility and batched reads', () => {
+  const now = () => new Date('2026-11-05T00:00:00Z');
+  it('uses the exam window for fresh starts, the timer for active attempts and no internal fields in the API', async () => {
+    const exam = async (at: Date, row?: Record<string, unknown>) => {
+      const db = database({ exam_attempts: [successful(row ? [row] : [])] });
+      return (await createCourseworkReadService(db, () => at).actionTasks(actor)).find(task => task.kind === 'exam');
+    };
+    expect(await exam(new Date('2026-11-04T16:59:59Z'))).toMatchObject({ actionable: false });
+    expect(await exam(now())).toMatchObject({ actionable: true, closeAt: '2026-11-05T17:00:00.000Z' });
+    expect(await exam(new Date('2026-11-05T17:00:00Z'))).toMatchObject({ actionable: false });
+    const active = { id: 'mine', item_id: 'exam-a', attempt_no: 1, status: 'in_progress',
+      started_at: '2026-11-04T23:00:00Z', deadline_at: now().toISOString() };
+    expect(await exam(now(), active)).toMatchObject({ actionable: true, startedAt: '2026-11-04T23:00:00.000Z' });
+    expect(await exam(new Date(now().getTime() + 30_001), active)).toMatchObject({ actionable: false });
+    expect(await exam(now(), { ...active, status: 'pending_manual' })).toMatchObject({ actionable: false });
+    const tasks = await createCourseworkReadService(database({ exam_attempts: [successful([active])] }), now).tasks(actor);
+    for (const task of tasks) for (const key of ['openAt', 'closeAt', 'actionable', 'startedAt', 'grading']) {
+      expect(task).not.toHaveProperty(key);
+    }
+  });
+
+  it.each([
+    ['once', 1, true, true], ['once', 2, true, false], ['never', 1, true, false],
+    ['until_approved', 19, true, true], ['until_approved', 20, true, false], ['until_approved', 1, false, false],
+  ] as const)('gates revision policy %s at attempt %i, released %s', async (resubmission, attempt, released, expected) => {
+    const db = database({
+      course_version_items: [successful([{ version_id: outline.version_id, item_id: 'lesson-a', kind: 'lesson',
+        grading: { assignments: { 'embedded-a': { resubmission } } } }])],
+      assignment_submissions: [successful([{ id: 'submission', item_id: 'lesson-a', block_id: 'embedded-a', attempt_no: attempt,
+        status: 'changes_requested', grades: { decision: 'changes_requested', released } }])],
+    });
+    expect(await createCourseworkReadService(db).actionTasks(actor)).toMatchObject([{ actionable: expected }]);
+  });
+
+  it('batches enrolled versions and keeps same-name items, deadlines and owner histories separate', async () => {
+    const second = { ...enrollment, course_id: 'course-b', course_version_id: 'version-b' };
+    const db = database({
+      enrollments: [successful([enrollment, second])],
+      course_version_outline: [successful([outline, { ...outline, course_id: second.course_id, version_id: second.course_version_id }])],
+      course_version_items: [successful([enrollment, second].map(entry => ({ ...items[1], version_id: entry.course_version_id })))],
+      assignment_submissions: [successful([
+        { id: 'other-owner', user_id: 'other', item_id: 'assignment-a', status: 'submitted', attempt_no: 1 },
+        { id: 'mine', course_version_id: 'version-b', item_id: 'assignment-a', status: 'submitted', attempt_no: 1 },
+      ])],
+      assignment_schedules: [successful([
+        { item_id: 'assignment-a', due_at: now().toISOString() },
+        { branch_id: 'school-other', course_version_id: 'version-b', item_id: 'assignment-a', due_at: now().toISOString() },
+      ])],
+    });
+    const result = await createCourseworkReadService(db).actionTasks(actor);
+    expect(result).toMatchObject([
+      { courseId: 'course-a', actionable: true, submissionId: null, dueAt: now().toISOString() },
+      { courseId: 'course-b', actionable: false, submissionId: 'mine', dueAt: null },
+    ]);
+    for (const table of ['enrollments', 'course_version_outline', 'course_version_items', 'assignment_schedules',
+      'exam_attempts', 'assignment_submissions']) expect(db.queriesFor(table)).toHaveLength(1);
+  });
+
+  it('pages through all recorded results, even beyond one PostgREST page', async () => {
+    const row = { item_id: 'lesson-a', quiz_id: 'quiz', points: 1, max_points: 2, submitted_at: now().toISOString() };
+    const db = database({ quiz_attempts: [
+      successful(Array.from({ length: 500 }, (_, i) => ({ ...row, id: String(i) }))),
+      successful([{ ...row, id: 'last' }]),
+    ] });
+    const results = await createCourseworkReadService(db).results(actor);
+    expect(results).toHaveLength(501);
+    expect(results.at(-1)?.id).toBe('last');
+    expect(db.queriesFor('quiz_attempts')[1].operations).toContainEqual(['range', 500, 999]);
+    expect(db.queriesFor('course_version_items')).toHaveLength(0);
+  });
 });

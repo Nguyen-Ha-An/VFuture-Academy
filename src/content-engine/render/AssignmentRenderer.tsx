@@ -42,6 +42,12 @@ function errorCode(value: unknown): string | null {
     : null;
 }
 
+function requiresHistoryCheck(error: unknown) {
+  if (errorCode(error) === 'SUBMISSION_STALE' || errorCode(error) === 'NETWORK_ERROR') return true;
+  return typeof error === 'object' && error !== null && 'status' in error &&
+    typeof error.status === 'number' && (error.status >= 500 || error.status === 408 || errorCode(error) === 'INVALID_RESPONSE');
+}
+
 function submissionPayload(submission: AssignmentSessionResult['submissions'][number]): AssignmentPayload {
   return { ...submission.payload, files: submission.files };
 }
@@ -118,7 +124,7 @@ function ReleasedFeedback({
       {(grade.maxPoints ?? 0) > 0 && <span className="text-sm font-semibold tabular-nums">{t(locale, `Điểm: ${grade.totalPoints} trên ${grade.maxPoints}`, `Score: ${grade.totalPoints} of ${grade.maxPoints}`)}</span>}
     </div>
     {feedback ? <p className="mt-3 whitespace-pre-wrap text-[1.125rem] italic leading-relaxed" style={{ fontFamily: "'Newsreader', Georgia, serif" }}>{feedback}</p> : null}
-    <p className="mt-2 text-xs tabular-nums">{t(locale, 'Chấm lúc', 'Graded')} <time dateTime={grade.gradedAt}>{new Date(grade.gradedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB')}</time></p>
+    <p className="mt-2 text-xs tabular-nums">{t(locale, 'Chấm lúc', 'Graded')} <time dateTime={grade.gradedAt}>{new Date(grade.gradedAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} ICT</time></p>
   </section>;
 }
 
@@ -144,7 +150,7 @@ function SubmissionHistory({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="font-semibold">{t(L, `Lần ${submission.attemptNo}`, `Attempt ${submission.attemptNo}`)}</p>
-            <p className="mt-1 text-xs tabular-nums text-muted-foreground"><time dateTime={submission.submittedAt}>{new Date(submission.submittedAt).toLocaleString(L === 'vi' ? 'vi-VN' : 'en-GB')}</time></p>
+            <p className="mt-1 text-xs tabular-nums text-muted-foreground"><time dateTime={submission.submittedAt}>{new Date(submission.submittedAt).toLocaleString(L === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} ICT</time></p>
           </div>
           <StatusTag status={submission.status} locale={L} />
         </div>
@@ -201,7 +207,7 @@ export function AssignmentRenderer({
   ));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [submitError, setSubmitError] = useState<'submit' | 'stale' | null>(null);
+  const [submitError, setSubmitError] = useState<'submit' | 'stale' | 'unknown' | null>(null);
   const [justSubmitted, setJustSubmitted] = useState(false);
   const busyRef = useRef(false);
   const L = runtime.locale;
@@ -212,13 +218,29 @@ export function AssignmentRenderer({
   const hasContent = Boolean(payload.text?.trim() || payload.links?.length || payload.files?.length || payload.code?.code?.trim());
   const status: AssignmentStatus = latest?.status ?? 'draft';
 
+  // A missing response can follow a committed submission. Read back the record before
+  // allowing another write, keeping the local draft intact even if a different tab won.
+  const checkHistory = async () => {
+    try {
+      const refreshed = await runtime.refreshAssignmentSession(target);
+      setSession(refreshed);
+      setSubmitError(refreshed.submissions[0]?.submissionId === latest?.submissionId ? 'submit' : 'stale');
+    } catch {
+      setSubmitError('unknown');
+    }
+  };
+
   const submit = async () => {
-    if (busyRef.current || !action?.allowed) return;
+    if (busyRef.current || !action?.allowed || uploading) return;
     busyRef.current = true;
     setBusy(true);
-    setSubmitError(null);
+    if (submitError !== 'unknown') setSubmitError(null);
     setJustSubmitted(false);
     try {
+      if (submitError === 'unknown') {
+        await checkHistory();
+        return;
+      }
       const result = await runtime.submitAssignment(target, payload, action.expectedLatestSubmissionId);
       const refreshed = result.session;
       const submitted = refreshed.submissions[0];
@@ -235,13 +257,8 @@ export function AssignmentRenderer({
         setJustSubmitted(true);
       }
     } catch (error) {
-      if (errorCode(error) === 'SUBMISSION_STALE') {
-        try {
-          setSession(await runtime.refreshAssignmentSession(target));
-          setSubmitError('stale');
-        } catch {
-          setSubmitError('submit');
-        }
+      if (requiresHistoryCheck(error)) {
+        await checkHistory();
       } else {
         setSubmitError('submit');
       }
@@ -303,7 +320,7 @@ export function AssignmentRenderer({
               value={payload}
               onChange={(value) => {
                 setPayload(value);
-                setSubmitError(null);
+                setSubmitError(current => current === 'unknown' ? current : null);
                 setJustSubmitted(false);
                 const current = runtime.getBlockState<Stored>(presentationId);
                 runtime.setBlockState(presentationId, {
@@ -324,7 +341,9 @@ export function AssignmentRenderer({
             />
           </div>
           {justSubmitted ? <p className="mt-4 border-l-2 border-success-border bg-success px-4 py-3 text-sm text-success-foreground" role="status">{t(L, 'Đã nộp bài. Bài làm của bạn đã sẵn sàng để chấm.', 'Assignment submitted. Your work is ready for review.')}</p> : null}
-          {submitError ? <p className="mt-4 border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">{submitError === 'stale'
+          {submitError ? <p className="mt-4 border-l-2 border-destructive bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">{submitError === 'unknown'
+            ? t(L, 'Chưa thể xác nhận bài đã nộp. Hãy kiểm tra lịch sử trước khi nộp lại.', 'Submission could not be confirmed. Check your history before submitting again.')
+            : submitError === 'stale'
             ? t(L, 'Lịch sử bài nộp mới nhất đã được tải. Hãy xem lại bản nháp trước khi nộp lại.', 'The latest submission history was loaded. Review your draft before submitting again.')
             : t(L, 'Không thể nộp bài. Hãy thử lại.', 'The assignment could not be submitted. Try again.')}</p> : null}
           <footer className="mt-4 flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
@@ -335,8 +354,10 @@ export function AssignmentRenderer({
                 : action?.allowed
                   ? t(L, 'Kiểm tra bài làm trước khi nộp.', 'Review your work before submitting.')
                   : null}</p>
-            <button type="button" onClick={() => void submit()} disabled={locked || busy || uploading || !hasContent} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50">
-              {busy
+            <button type="button" onClick={() => void submit()} disabled={locked || busy || uploading || (!hasContent && submitError !== 'unknown')} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50">
+              {submitError === 'unknown'
+                ? t(L, 'Kiểm tra lịch sử', 'Check submission history')
+                : busy
                 ? t(L, 'Đang nộp…', 'Submitting…')
                 : action?.allowed && action.kind === 'revision'
                   ? t(L, 'Nộp bản sửa', 'Submit revision')

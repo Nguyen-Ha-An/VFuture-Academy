@@ -140,6 +140,7 @@ describe('applyMigrations', () => {
       '20261212000300_invitation_reissue.sql',
       '20261212000400_teacher_summaries.sql',
       '20261212000500_staff_reports.sql',
+      '20261213000100_student_profile_update.sql',
     ];
     const files = migrationFiles(migrationsDir);
     const prefixes = files.map((filename) => filename.split('_')[0]);

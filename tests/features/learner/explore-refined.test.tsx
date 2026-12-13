@@ -263,6 +263,8 @@ describe('refined learner discovery', () => {
     expect(container.querySelector('.vf-card .vf-card')).toBeNull();
     const aside = container.querySelector('aside[data-area="aside"]') as HTMLElement;
     expect(within(aside).getByRole('link', { name: 'Worksheet' })).toHaveAttribute('href', '/api/v1/media/asset-1');
+    expect(screen.getByRole('link', { name: 'Attachments (1)' })).toHaveAttribute('href', '#resource-attachments');
+    expect(screen.getByRole('heading', { name: 'Attachments' })).toHaveAttribute('id', 'resource-attachments');
     expect(within(aside).getByText('research')).toHaveClass('vf-tag');
     expect(container.querySelector('.vf-l-detail')).toHaveAttribute('data-aside');
   });

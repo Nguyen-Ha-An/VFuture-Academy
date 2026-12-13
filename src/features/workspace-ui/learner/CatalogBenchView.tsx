@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
 import './learner-routes.css';
+import './course-library.css';
 import { useLocale, useTranslations } from 'next-intl';
 import { PATHWAYS } from '@/content-engine/schema/course';
 import type { CatalogFilters } from '@/features/catalog/service';
@@ -39,7 +41,7 @@ export type CatalogBenchCourse = {
 
 type Tab = 'learning' | 'discover';
 
-/** Part | Course (title, mono meta) | Depends on (only with data, hidden on phones) | Status | Next. */
+/** A course card always opens the version selected by the enrollment-aware course page. */
 function CatalogTable({ courses, listContext, caption }: { courses: CatalogBenchCourse[]; listContext: Record<string, string | undefined>; caption: string }) {
   const t = useTranslations('learner.catalog');
   const bench = useTranslations('bench.learner.catalog');
@@ -54,11 +56,24 @@ function CatalogTable({ courses, listContext, caption }: { courses: CatalogBench
         course.estimatedMinutes ? t('minutes', { count: course.estimatedMinutes }) : null,
         languages || null,
       ].filter((entry): entry is string => Boolean(entry));
-    return <article key={course.id} role="listitem" className="canvas-panel canvas-course-card" data-pathway={course.pathway}><div className="canvas-course-color" aria-hidden="true">{coursePartLabel(course)}</div><div className="canvas-course-body">
-      <h3><Link href={routes.learner.course(course.id, listContext)}>{course.title}</Link></h3><p className="canvas-muted">{meta.join(' · ')}</p>{course.summary && <p className="canvas-catalog-summary">{course.summary}</p>}
-      <div className="canvas-catalog-status"><StateTag tone={course.enrollment && !completed ? 'signal' : 'neutral'}>{completed ? t('completed') : course.enrollment ? t('enrolled') : t('notEnrolled')}</StateTag>{course.unmetPrerequisites?.length ? <p className="canvas-muted">{bench('needs', { parts: course.unmetPrerequisites.join(', ') })}</p> : null}</div>
-      <Link href={routes.learner.course(course.id, listContext)} className="canvas-course-next" aria-label={t('openCourse', { title: course.title })}>{copy.viewCourse}</Link>
-    </div></article>;
+    const href = routes.learner.course(course.id, listContext);
+    return <article key={course.id} role="listitem" className="canvas-panel canvas-course-card" data-pathway={course.pathway}>
+      <div className="course-library-meta">
+        <span className="canvas-course-color">{coursePartLabel(course)}</span>
+        <StateTag tone={course.enrollment ? 'signal' : 'neutral'}>
+          {completed ? t('completed') : course.enrollment ? t('enrolled') : t('notEnrolled')}
+        </StateTag>
+      </div>
+      <div className="canvas-course-body">
+        <h3><Link href={href}>{course.title}</Link></h3>
+        <p className="canvas-muted">{meta.join(' · ')}</p>
+        {course.summary && <p className="canvas-catalog-summary">{course.summary}</p>}
+        {course.unmetPrerequisites?.length ? <p className="canvas-muted course-library-needs">{bench('needs', { parts: course.unmetPrerequisites.join(', ') })}</p> : null}
+        <Link href={href} className="canvas-course-next" aria-label={t('openCourse', { title: course.title })}>
+          {copy.viewCourse}<ArrowRight size={18} aria-hidden="true" />
+        </Link>
+      </div>
+    </article>;
   })}</div>;
 }
 
@@ -88,7 +103,7 @@ export function CatalogBenchView({ courses, tab, filters }: { courses: CatalogBe
   }));
 
   return <div className="canvas-page canvas-learning canvas-catalog"><DirectoryPage
-    header={<PageHeader as="section" kicker={bench('kicker')} title={t('title')} titleId="catalog-title" lead={t('description')} />}
+    header={<PageHeader as="section" kicker={bench('kicker')} title={tab === 'learning' ? focus('courses') : t('title')} titleId="catalog-title" lead={tab === 'discover' ? t('description') : undefined} />}
     tabs={<Segmented label={focus('courses')} items={(['learning', 'discover'] as const).map(key => ({ key, label: focus(key === 'learning' ? 'learningTab' : 'discoverTab'), href: routes.learner.courses(queryForTab(key)), current: tab === key }))} />}
     filters={{
       label: t('filters'),
@@ -118,7 +133,7 @@ export function CatalogBenchView({ courses, tab, filters }: { courses: CatalogBe
         <div className="vf-block-head"><h2 id="your-courses-heading" className="vf-h3">{t('yourCourses')}</h2></div>
         {inProgress.length > 0 ? <CatalogTable courses={inProgress} listContext={listContext} caption={t('yourCourses')} /> : null}
       </section>
-      {completed.length > 0 ? <details className="vf-l-disclosure">
+      {completed.length > 0 ? <details className="vf-l-disclosure course-library-completed" open={!inProgress.length}>
         <summary>{focus('completedCourses')} ({completed.length})</summary>
         <CatalogTable courses={completed} listContext={listContext} caption={focus('completedCourses')} />
       </details> : null}

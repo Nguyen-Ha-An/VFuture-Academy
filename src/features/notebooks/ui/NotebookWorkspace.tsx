@@ -188,6 +188,8 @@ export function NotebookWorkspace({
     [markEdited, persistRecovery],
   );
   const load = useCallback(async () => {
+    setConfirmSubmit(false);
+    setNotice(null);
     setLoading(true);
     setError(null);
     setConflict(false);
@@ -629,7 +631,7 @@ export function NotebookWorkspace({
   const submit = async () => {
     const current = sessionRef.current;
     const action = current?.assignment?.action;
-    if (!current?.config || !action?.allowed || busyRef.current) return;
+    if (!current?.config || !action?.allowed || busyRef.current || conflict) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -668,7 +670,8 @@ export function NotebookWorkspace({
       sessionRef.current = { ...current, assignment: result.session };
       setSession(sessionRef.current);
       setConfirmSubmit(false);
-      setNotice(t("submitted"));
+      // The persistent review notice below is driven by the returned submission.
+      setNotice(null);
       if (sequence === editRevision.current) {
         dirtyRef.current = false;
         setDirty(false);
@@ -710,7 +713,10 @@ export function NotebookWorkspace({
   const latestSubmission = session?.assignment?.submissions[0];
   const awaitingFeedback = refined && latestSubmission && !latestSubmission.grade &&
     (latestSubmission.status === "submitted" || latestSubmission.status === "in_review");
-  const saveState = busy ? t("saving") : dirty ? t("unsaved") : (notice ?? t("ready"));
+  const saveState = refined && loading ? t("loading")
+    : busy ? t("saving")
+      : dirty ? t("unsaved")
+        : refined && error ? null : (notice ?? t("ready"));
   return (
     <div className={refined
       ? "w-full min-w-0 space-y-6 text-foreground"
@@ -721,9 +727,9 @@ export function NotebookWorkspace({
           <p className="m-0 font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">
             {session ? <>{t("runtime")} · {mode === "jupyterlite" ? "JupyterLite" : "Google Colab"}</> : null}
           </p>
-          <p role="status" className="inline-flex min-h-9 items-center rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground">
+          {saveState && <p role="status" className="inline-flex min-h-9 items-center rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground">
             {saveState}
-          </p>
+          </p>}
         </div>
       ) : (
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -758,7 +764,7 @@ export function NotebookWorkspace({
           </Dialog.Portal>
         </Dialog.Root>
       ) : null}
-      {awaitingFeedback ? <div className="rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{t("submitted")}</div> : null}
+      {awaitingFeedback ? <div aria-live="polite" className="rounded-md border-l-4 border-primary bg-card px-4 py-3 text-sm text-foreground">{t("submitted")}</div> : null}
       {error ? (
         <div
           role="alert"
@@ -931,13 +937,11 @@ export function NotebookWorkspace({
               ) : null}
             </div>
           </div>
-          {confirmSubmit ? (
+          {confirmSubmit && !conflict && session.assignment?.action.allowed ? (
             <section
               role="region"
               aria-label={t("confirmTitle")}
-              className={refined
-                ? "rounded-lg border border-primary bg-card p-5"
-                : "rounded-lg border border-primary bg-card p-5"}
+              className="rounded-lg border border-primary bg-card p-5"
             >
               <h2 className="font-semibold">{t("confirmTitle")}</h2>
               <p className="my-3 text-sm">{t("confirmBody")}</p>
@@ -952,6 +956,7 @@ export function NotebookWorkspace({
                 <button
                   className={button}
                   onClick={() => setConfirmSubmit(false)}
+                  disabled={busy}
                 >
                   {t("cancel")}
                 </button>

@@ -13,7 +13,8 @@ import { LearnerNavigationLink } from './LearnerNavigationLink';
 
 type Module = { id: string; title: string; items: Array<{ id: string; title: string; status: string }> };
 
-export function FocusOutline({ courseId, itemId, modules, courseTitle, progress }: {
+export function FocusOutline({ courseId, itemId, modules, courseTitle, progress, origin }: {
+  origin?: Record<string, string>;
   courseId: string;
   itemId: string;
   modules: Module[];
@@ -77,7 +78,7 @@ export function FocusOutline({ courseId, itemId, modules, courseTitle, progress 
                     return (
                       <li key={outlineItem.id}>
                         <LearnerNavigationLink
-                          href={routes.learner.courseItem(courseId, outlineItem.id)}
+                          href={routes.learner.courseItem(courseId, outlineItem.id, origin)}
                           onNavigationStart={() => closeOutline(current)}
                           onNavigationCancelled={() => trigger.current?.focus()}
                           aria-current={current ? 'page' : undefined}

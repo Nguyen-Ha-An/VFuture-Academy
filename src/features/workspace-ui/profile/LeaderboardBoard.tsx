@@ -4,12 +4,12 @@ import { weeklyLeaderboard } from '@/features/xp/service';
 import { LeaderboardBoardView, type LeaderboardScopeValue } from './LeaderboardBench';
 import type { LeaderboardViewer } from './leaderboard-rows';
 
-async function viewerOf(userId: string): Promise<LeaderboardViewer> {
+async function viewerOf(userId: string): Promise<LeaderboardViewer | null> {
   try {
     const settings = await getProfileSettings(userId);
     return { handle: settings.handle, profilePublic: settings.profilePublic };
   } catch {
-    return { handle: null, profilePublic: false };
+    return null;
   }
 }
 

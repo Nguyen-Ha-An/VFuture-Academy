@@ -7,9 +7,10 @@ import { historyText, RecordedAnswer, recordedTime } from '@/features/coursework
 import { getAssignmentHistoricalReview } from '@/features/submissions/history';
 import { ApiError } from '@/lib/api';
 import { requireUser } from '@/lib/auth';
-import { routes } from '@/lib/routes';
+import { reviewReturn } from '@/features/learner/navigation';
+import type { CatalogSearchParams } from '@/features/learner/catalog-filters';
 
-export default async function HistoricalAssignmentPage({ params }: { params: Promise<{ courseId: string; itemId: string; submissionId: string }> }) {
+export default async function HistoricalAssignmentPage({ params, searchParams }: { searchParams?: Promise<CatalogSearchParams>; params: Promise<{ courseId: string; itemId: string; submissionId: string }> }) {
   const [raw, user, language] = await Promise.all([params, requireUser(), getLocale()]);
   const locator = z.object({ courseId: IdSchema, itemId: IdSchema, submissionId: z.uuid() }).safeParse(raw);
   if (!locator.success) notFound();
@@ -20,8 +21,9 @@ export default async function HistoricalAssignmentPage({ params }: { params: Pro
   const { submission } = result;
   const status = { submitted: locale === 'vi' ? 'Đã nộp' : 'Submitted', in_review: locale === 'vi' ? 'Đang chấm' : 'In review',
     approved: locale === 'vi' ? 'Đã duyệt' : 'Approved', changes_requested: locale === 'vi' ? 'Cần chỉnh sửa' : 'Changes requested' }[submission.status];
+  const back = reviewReturn(raw.courseId, await searchParams, locale);
   return <section id={result.blockId ?? undefined} className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
-    <Link className="underline" href={routes.learner.results()}>{locale === 'vi' ? 'Quay lại kết quả' : 'Back to results'}</Link>
+    <Link className="underline" href={back.href}>{back.label}</Link>
     <header className="space-y-2"><p>{result.courseTitle}</p><h1 tabIndex={-1} className="text-2xl font-semibold">{historyText(result.assignment.title, locale)}</h1>
       <p>{locale === 'vi' ? `Lần nộp ${submission.attemptNo}` : `Submission ${submission.attemptNo}`} · {status}</p>
       <p><time dateTime={submission.submittedAt}>{recordedTime(submission.submittedAt, locale)} ICT</time></p>

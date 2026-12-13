@@ -202,13 +202,13 @@ describe('learner command menu content', () => {
     renderShell();
     const dialog = await openPalette();
     expect([...dialog.querySelectorAll('[cmdk-group-heading]')].map(node => node.textContent)).toEqual(['Go to', 'Explore', 'Account', 'Workspaces', 'Preferences']);
-    for (const name of ['Learning', 'Courses', 'Explore', 'Resources', 'Opportunities', 'Projects', 'Profile', 'Certificates', 'XP', 'Leaderboard', 'Open Studio', 'Open Teaching', 'Open administration', 'Light theme', 'Dark theme', 'Language and appearance']) {
+    for (const name of ['Today', 'Courses', 'Explore', 'Calendar', 'All tasks', 'Results', 'Resources', 'Opportunities', 'Projects', 'Profile', 'Certificates', 'XP', 'Leaderboard', 'Open Studio', 'Open Teaching', 'Open administration', 'Light theme', 'Dark theme', 'Language and appearance']) {
       expect(option(name), name).toBeInTheDocument();
     }
     expect(option(/^Automatic theme\s*Current$/)).toBeInTheDocument();
     expect(option(/^English\s*Current$/)).not.toBeInTheDocument();
     expect(option('Tiếng Việt')).not.toBeInTheDocument();
-    const learning = option('Learning')!;
+    const learning = option('Today')!;
     expect(learning).toHaveTextContent('A1');
     expect(learning).toHaveTextContent('g then 1');
     expect(option('Explore')).toHaveTextContent('g then 3');
@@ -379,19 +379,66 @@ describe('learner command menu actions', () => {
 
 });
 
+describe('learner route handoffs', () => {
+  it.each([
+    ['/app/tasks', 'All tasks', 'Today'],
+    ['/app/results', 'Results', 'Today'],
+    ['/app/calendar', 'Calendar', 'Calendar'],
+    ['/app/resources/guide', 'Explore', 'Explore'],
+  ])('labels %s and selects its parent in the rail', (path, label, parent) => {
+    mocks.pathname = path;
+    const view = renderShell();
+    expect(view.container.querySelector('.canvas-learner-header-title')).toHaveTextContent(label);
+    expect(screen.getByRole('link', { name: parent })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('closes mobile navigation before asking a guard and returns focus when staying', async () => {
+    mocks.requestNavigation.mockImplementation(async () => {
+      expect(document.getElementById('learner-mobile-navigation')).toBeNull();
+      return false;
+    });
+    renderShell();
+    const trigger = screen.getByRole('button', { name: en.common.menu });
+    fireEvent.click(trigger);
+    const drawer = await screen.findByRole('dialog', { name: en.common.learnerNavigation });
+    fireEvent.click(within(drawer).getByRole('link', { name: 'Calendar' }));
+    await waitFor(() => expect(mocks.requestNavigation).toHaveBeenCalledOnce());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('hands the first guarded desktop link its own decision even if a shortcut follows', async () => {
+    let finish!: (allow: boolean) => void;
+    mocks.requestNavigation.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    renderShell();
+    fireEvent.click(screen.getByRole('link', { name: 'Calendar' }));
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: '5' });
+    await act(async () => finish(true));
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/app/calendar');
+  });
+
+  it.each(['calendar', 'tasks', 'results'])('opens %s from the keyboard', async route => {
+    renderShell();
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: String(4 + ['calendar', 'tasks', 'results'].indexOf(route)) });
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(`/app/${route}`));
+  });
+});
+
 describe('learner command entries', () => {
   const t = (namespace: string) => createTranslator({ locale: 'en', messages: messages.en, namespace: namespace as never }) as unknown as (key: string) => string;
   const entries = learnerCommandEntries({ focus: t('learner.focus'), common: t('common'), command: t('bench.learner.command'), keywords: t('bench.learner.command.keywords') }, { studio: '/studio', grading: '/grading', admin: '/admin' });
   const hrefs = (group: string) => entries.filter(entry => entry.group === group).map(entry => entry.href);
 
-  it('retains the three keyboard destinations as a subset of global navigation', () => {
+  it('keeps rail shortcuts and exposes tasks and results under Today', () => {
     renderShell();
     const nav = screen.getByRole('navigation', { name: 'Global navigation' });
     const destinations = within(nav).getAllByRole('link').map(link => link.getAttribute('href'));
-    expect(destinations).toEqual(expect.arrayContaining(hrefs('goTo').filter(href => href !== '/app/courses')));
+    expect(destinations).toEqual(expect.arrayContaining(hrefs('goTo').filter(href => !['/app/courses', '/app/tasks', '/app/results'].includes(href))));
     expect(within(nav).getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(hrefs('goTo')).toContain('/app/courses');
-    expect(entries.filter(entry => entry.group === 'goTo').map(entry => [entry.code, entry.shortcutKey])).toEqual([['A1', '1'], ['A2', '2'], ['A3', '3']]);
+    expect(hrefs('goTo')).toEqual(['/app', '/app/courses', '/app/explore', '/app/calendar', '/app/tasks', '/app/results']);
+    expect(entries.filter(entry => entry.group === 'goTo').map(entry => [entry.code, entry.shortcutKey])).toEqual([['A1', '1'], ['A2', '2'], ['A3', '3'], ['A4', '4'], ['A5', '5'], ['A6', '6']]);
   });
 
   it('keeps account links in the tray, workspace destinations on the rail and XP in command search', async () => {

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { modalHasFocus } from '@/components/command-shortcut';
+import { isEditableTarget, modalHasFocus } from '@/components/command-shortcut';
 import { isNavigationItemActive } from '@/components/ShellPrimitives';
 import { requestNavigation } from '@/lib/navigation-guard';
 import { BrandMark } from '../ui/primitives';
@@ -15,12 +15,12 @@ const SHORTCUT_WINDOW_MS = 1500;
 
 function isTypingTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])')) return true;
+  if (isEditableTarget(target)) return true;
   return target.matches('input, textarea, select, [role="textbox"], [role="combobox"]');
 }
 
 /**
- * `g` then `1`/`2`/`3` jumps between the section codes (spec section 8). Ignored while
+ * `g` then a digit jumps to its section. Ignored while
  * typing, while a modal has focus, with modifiers held, or once the prefix has timed out.
  * The listener reads the latest items and navigate from a ref, so a re-render between `g` and
  * the digit never drops the pending prefix.
@@ -34,7 +34,7 @@ export function useSectionShortcuts(items: BenchNavItem[], navigate: (href: stri
     if (!enabled) return;
     let armedAt = 0;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target) || modalHasFocus()) { armedAt = 0; return; }
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target) || modalHasFocus()) { armedAt = 0; return; }
       const key = event.key.toLowerCase();
       if (armedAt && Date.now() - armedAt <= SHORTCUT_WINDOW_MS && /^[1-9]$/.test(key)) {
         armedAt = 0;

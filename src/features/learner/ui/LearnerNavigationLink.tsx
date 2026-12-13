@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { type AnchorHTMLAttributes, type MouseEvent, type Ref } from 'react';
 
-import { requestNavigation } from '@/lib/navigation-guard';
+import { requestLearnerNavigation } from '../guarded-navigation';
 
 type LearnerNavigationLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
   href: string;
@@ -12,9 +12,6 @@ type LearnerNavigationLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 
   onNavigationAccepted?: () => void;
   onNavigationCancelled?: () => void;
 };
-
-// The first destination owns the shared decision, including across different links.
-let navigationPending = false;
 
 function shouldGuardNavigation(event: MouseEvent<HTMLAnchorElement>): boolean {
   const anchor = event.currentTarget;
@@ -35,20 +32,11 @@ export function LearnerNavigationLink({ href, onClick, onNavigationStart, onNavi
     if (!shouldGuardNavigation(event)) return;
     event.preventDefault();
     const source = event.currentTarget;
-    if (navigationPending) return;
-    navigationPending = true;
-    try {
-      onNavigationStart?.();
-      if (await requestNavigation()) {
-        onNavigationAccepted?.();
-        router.push(href);
-      } else {
-        if (onNavigationCancelled) onNavigationCancelled();
-        else if (source.isConnected) source.focus();
-      }
-    } finally {
-      navigationPending = false;
-    }
+    if (await requestLearnerNavigation(onNavigationStart)) {
+      onNavigationAccepted?.();
+      router.push(href);
+    } else if (onNavigationCancelled) onNavigationCancelled();
+    else if (source.isConnected) source.focus();
   };
   return <a href={href} {...props} onClick={handleClick} />;
 }

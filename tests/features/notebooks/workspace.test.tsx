@@ -187,6 +187,14 @@ afterEach(() => {
 });
 
 describe("NotebookWorkspace async state", () => {
+  it("does not label a loading or failed notebook ready", async () => {
+    mocks.notebookJson.mockRejectedValueOnce(new Error("Unavailable"));
+    render(<NotebookWorkspace locator={locator} studio={false} runtimeUrl="https://runtime.example" />);
+    expect(screen.getByRole("status")).toHaveTextContent("loading");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unavailable");
+    expect(screen.queryByText("ready")).not.toBeInTheDocument();
+  });
+
   it("groups learner file, submission, and execution controls in the refined workspace", async () => {
     await renderWorkspace(session());
 

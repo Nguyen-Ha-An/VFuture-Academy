@@ -26,7 +26,8 @@ vi.mock('next-intl/server', () => ({
 }));
 vi.mock('@/features/teaching/assignments', () => ({ getCourseTeachers: mocks.getCourseTeachers }));
 vi.mock('@/lib/auth', () => ({ requireUser: mocks.requireUser }));
-vi.mock('@/features/coursework/service', () => ({ listCourseTasks: vi.fn(async () => []), listCourseResults: vi.fn(async () => []), listLearningAnnouncements: vi.fn(async () => []), listLearningCalendar: vi.fn(async () => ({ events: [] })) }));
+vi.mock('@/features/learner/summary', () => ({ recentLessonActivity: async () => new Map() }));
+vi.mock('@/features/coursework/service', () => ({ listActionTasks: vi.fn(async () => []), listCourseResults: vi.fn(async () => []), listLearningAnnouncements: vi.fn(async () => []), listLearningCalendar: vi.fn(async () => ({ events: [] })) }));
 vi.mock('@/features/catalog/service', () => ({ getCourse: mocks.getCourse }));
 vi.mock('@/features/learner/ui/EnrollButton', () => ({ EnrollButton: () => <button>Enroll</button> }));
 
@@ -50,8 +51,8 @@ describe('learner course overview', () => {
     });
     render(await LearnerCoursePage({ params: Promise.resolve({ courseId: 'course-1' }), searchParams: Promise.resolve({ view: 'modules' }) }));
     expect(mocks.getCourse).toHaveBeenCalledWith({ userId: 'learner-1', roles: [] }, 'course-1', 'en');
-    expect(screen.getByRole('link', { name: /Done.*Lesson.*Required.*Completed/i })).toHaveAttribute('href', '/app/courses/course-1/items/done');
-    expect(screen.getByRole('link', { name: /Next.*Lesson.*Optional.*In progress/i })).toHaveAttribute('href', '/app/courses/course-1/items/next');
+    expect(screen.getByRole('link', { name: /Done.*Lesson.*Required.*Completed/i })).toHaveAttribute('href', '/app/courses/course-1/items/done?view=modules');
+    expect(screen.getByRole('link', { name: /Next.*Lesson.*Optional.*In progress/i })).toHaveAttribute('href', '/app/courses/course-1/items/next?view=modules');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI');
     const completedRow = screen.getByRole('link', { name: /Done.*Lesson.*Required.*Completed/i });
     // The type icon is decorative; the complete row still exposes its localized kind and state.

@@ -38,7 +38,7 @@ describe("application shells", () => {
   it("renders the focused learner navigation and one shared Account tray", async () => {
     render(<Provider><AppShell><p>content</p></AppShell></Provider>);
     expect(screen.getByRole("navigation", { name: "Điều hướng toàn cục" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Tổng quan" }).getAttribute("href")).toBe("/app");
+    expect(screen.getByRole("link", { name: "Hôm nay" }).getAttribute("href")).toBe("/app");
     expect(screen.getByRole("button", { name: "Khóa học" })).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("link", { name: "Khám phá" }).getAttribute("href")).toBe("/app/explore");
     expect(screen.getAllByRole('button', { name: 'Tài khoản' })).toHaveLength(1);
@@ -50,7 +50,7 @@ describe("application shells", () => {
 
   it('uses the real English focus translations for navigation and account destinations', async () => {
     render(<Provider locale="en"><AppShell><p>content</p></AppShell></Provider>);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/app');
+    expect(screen.getByRole('link', { name: 'Today' })).toHaveAttribute('href', '/app');
     expect(screen.getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-haspopup', 'dialog');
     fireEvent.click(screen.getByRole('button', { name: 'Account' }));
     const tray = await screen.findByRole('dialog', { name: 'Account' });
@@ -61,7 +61,7 @@ describe("application shells", () => {
     render(<Provider><AppShell><h1>Home</h1></AppShell></Provider>);
 
     const navigation = screen.getByRole('navigation', { name: 'Điều hướng toàn cục' });
-    expect(within(navigation).getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page');
+    expect(within(navigation).getByRole('link', { name: 'Hôm nay' })).toHaveAttribute('aria-current', 'page');
     expect(within(navigation).getByRole('button', { name: 'Khóa học' })).not.toHaveAttribute('aria-current');
   });
 

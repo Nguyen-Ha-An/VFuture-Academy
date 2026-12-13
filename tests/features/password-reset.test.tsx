@@ -78,6 +78,49 @@ describe('password recovery', () => {
     expect(screen.queryByRole('link', { name: 'Forgot your password?' })).toBeNull();
   });
 
+  it('preserves a safe activity destination through login, recovery and reset without sending it to the provider', async () => {
+    const next = '/app/courses/history/items/project?view=modules#brief';
+    const client = recoveryClient();
+    mocks.searchParams.mockReturnValue(new URLSearchParams({ next }));
+    mocks.supabaseBrowser.mockReturnValue(client);
+    const user = userEvent.setup();
+    render(<Provider><AuthForm mode="login" /></Provider>);
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', routes.auth.forgotPassword({ next }));
+    cleanup();
+    render(<Provider><ForgotPasswordForm /></Provider>);
+    expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', routes.auth.login({ next }));
+    await user.type(screen.getByLabelText('Email'), 'learner@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await screen.findByRole('status');
+    expect(client.auth.resetPasswordForEmail).toHaveBeenCalledWith('learner@example.com', { redirectTo: window.location.origin + '/auth/recovery' });
+    window.history.replaceState(null, '', '/auth/recovery');
+    const cookie = document.cookie;
+    document.cookie = 'academy_recovery_return=; Max-Age=0; Path=/auth/recovery';
+    window.history.replaceState(null, '', '/');
+    mocks.supabaseUser.mockResolvedValue(client);
+    const response = await recovery(new Request('https://academy.example/auth/recovery?code=pkce', { headers: { cookie } }));
+    expect(new URL(response.headers.get('location')!).searchParams.get('next')).toBe(next);
+    expect(response.cookies.get('academy_recovery_return')?.maxAge).toBe(0);
+  });
+
+  it.each([['#brief', '#brief'], ['#access_token=secret', '']])('preserves safe activity fragments after redirect to login (%s)', (hash, restored) => {
+    const next = '/app/courses/history/items/project?view=modules';
+    mocks.searchParams.mockReturnValue(new URLSearchParams({ next }));
+    window.history.replaceState(null, '', '/login' + hash);
+    try {
+      render(<Provider><AuthForm mode="login" /></Provider>);
+      expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', routes.auth.forgotPassword({ next: next + restored }));
+    } finally { window.history.replaceState(null, '', '/'); }
+  });
+
+  it('ignores external recovery destinations', async () => {
+    mocks.supabaseUser.mockResolvedValue(recoveryClient());
+    const response = await recovery(new Request('https://academy.example/auth/recovery?code=pkce', {
+      headers: { cookie: 'academy_recovery_return=%2F%2Foutside.example' },
+    }));
+    expect(new URL(response.headers.get('location')!).searchParams.has('next')).toBe(false);
+  });
+
   it('rejects an invalid email before requesting a recovery email', async () => {
     const client = recoveryClient();
     mocks.supabaseBrowser.mockReturnValue(client);

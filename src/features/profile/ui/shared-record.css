@@ -1,0 +1,53 @@
+/* These public routes render outside the Academy workspace provider. */
+.student-share {
+  --background: #fff;
+  --foreground: #27313b;
+  --muted: #f7f9fa;
+  --muted-foreground: #596570;
+  --border: #d8dce1;
+  --primary: #08666a;
+  --primary-foreground: #fff;
+  --ring: var(--primary);
+  color: var(--foreground);
+  background: var(--muted);
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  .student-share {
+    color-scheme: dark;
+    --background: #20262e;
+    --foreground: #f0f2f5;
+    --muted: #171b21;
+    --muted-foreground: #b3bdc9;
+    --border: #424b57;
+    --primary: #72d5d7;
+    --primary-foreground: #102c31;
+  }
+}
+.student-share > section,
+.student-share > article {
+  min-width: 0;
+  background: var(--background);
+  border-top: 4px solid var(--primary);
+}
+.student-share-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--border);
+}
+.student-share-header :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.student-share-header button { font-size: .875rem; cursor: pointer; }
+.student-share :is(a, button):hover { text-decoration: underline; text-underline-offset: .2em; }
+.student-share :is(a, button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.student-share dl { background: var(--muted); }

@@ -1,13 +1,14 @@
 import 'server-only';
 import type { Actor } from '@/lib/permissions';
 import type { Locale } from '@/content-engine';
-import { listCourseTasks, listCourseResults, listLearningAnnouncements } from '@/features/coursework/service';
-import type { CanvasAnnouncement, CanvasResult, CanvasTask } from './canvas-model';
+import { listActionTasks, listCourseResults, listLearningAnnouncements } from '@/features/coursework/service';
+import type { ActionTask } from '@/features/coursework/service';
+import type { CanvasAnnouncement, CanvasResult } from './canvas-model';
 
 /** Full authorized set: client filters and factual counts must not operate on a capped preview. */
-export async function dashboardTasks(actor: Actor, locale: Locale): Promise<CanvasTask[] | null> {
+export async function dashboardTasks(actor: Actor, locale: Locale): Promise<ActionTask[] | null> {
   try {
-    return await listCourseTasks(actor, { locale });
+    return await listActionTasks(actor, { locale });
   } catch (error) {
     console.error('[learner dashboard] tasks unavailable', error);
     return null;

@@ -29,6 +29,22 @@ describe('seededShuffle', () => {
 });
 
 describe('QuizRenderer', () => {
+  it('keeps the question order fixed between answering and review', async () => {
+    const graded = { ...items.l1.blocks[0], settings: { mode: 'graded', shuffleQuestions: true },
+      questions: Array.from({ length: 6 }, (_, i) => sc(`q${i}`, `Prompt ${i}`)) };
+    const compiled = await compileCourse({ manifest, items: { ...items, l1: { ...items.l1, blocks: [graded] } } }, resolver);
+    const item = compiled.compiled!.items.l1;
+    const runtime = createPreviewRuntime(item, 'en');
+    render(<LessonRenderer item={item.renders.en} runtime={runtime} />);
+    const order = () => screen.getAllByText(/^Prompt /).map(node => node.textContent);
+    const original = order();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(order()).toEqual(original);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(order()).not.toEqual(original);
+  });
+
   it('graded quiz: submit, feedback after submit, retry within attempts, completion state', async () => {
     const r = await compileCourse({ manifest, items }, resolver);
     const item = r.compiled!.items.l1; const rt = createPreviewRuntime(item, 'en');
@@ -444,6 +460,25 @@ describe('AssignmentRenderer', () => {
       status: 'draft',
       completed: true,
     });
+  });
+
+  it('reconciles a lost assignment response before another write and keeps edits during recovery', async () => {
+    const r = await compileCourse({ manifest, items }, resolver);
+    const item = r.compiled!.items.a1;
+    const rt = createPreviewRuntime(item, 'en');
+    const submit = vi.spyOn(rt, 'submitAssignment').mockRejectedValueOnce(Object.assign(new Error('Offline'), { code: 'NETWORK_ERROR' }));
+    const read = vi.spyOn(rt, 'refreshAssignmentSession').mockRejectedValueOnce(new Error('Offline'));
+    render(<AssignmentRenderer assignment={item.renders.en} runtime={rt} />);
+    const notes = screen.getByRole('textbox', { name: /notes/i });
+    await userEvent.type(notes, 'Draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit assignment' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Submission could not be confirmed');
+    await userEvent.type(notes, ' update');
+    await userEvent.click(screen.getByRole('button', { name: 'Check submission history' }));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(notes).toHaveValue('Draft update');
+    expect(screen.getByRole('button', { name: 'Submit assignment' })).toBeEnabled();
   });
 
   it('recovers a stale revision with the canonical action and preserves the unsent draft', async () => {

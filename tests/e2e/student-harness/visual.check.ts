@@ -11,20 +11,19 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1440, 390])
     if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 501, body: 'Unexpected visual fixture API request' });
     return route.continue();
    });
-   await page.goto('/app?lang=en');
+   await page.goto('/app?lang=en&longName=1');
    await expect(page.locator('main h1')).toBeVisible();
    expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
-   const trigger = width >= 760 ? page.getByRole('button', { name: account }) : page.locator('button[aria-controls="learner-mobile-navigation"]');
-   await trigger.focus();
-   await trigger.press(width >= 760 ? 'ArrowDown' : 'Enter');
-   const surface = page.getByRole(width >= 760 ? 'menu' : 'dialog');
-   await expect(surface).toBeVisible();
-   if (width >= 760) await expect(surface.getByRole('menuitem').first()).toBeFocused();
-   else {
-    // Radix's first focus target is the real drawer Close control.
-    await expect(surface.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+   if (width < 768) {
+     await page.locator('button[aria-controls="learner-mobile-navigation"]').press('Enter');
    }
+   const nav = width < 768 ? page.getByRole('dialog') : page.locator('.canvas-global-nav:not(.canvas-global-nav-mobile)');
+   await nav.getByRole('button', { name: 'Account', exact: true }).press('Enter');
+   const surface = page.getByRole('dialog', { name: 'Account', exact: true });
+   await expect(surface).toBeVisible();
+   await expect(surface.getByRole('heading', { name: account })).toBeVisible();
+   await expect(surface.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
    expect(await surface.evaluate(node => getComputedStyle(node).animationName)).toBe('none');
    await page.evaluate(() => document.fonts.ready);
    await info.attach('visual-fonts-and-platform', { body: JSON.stringify({ platform: process.platform, viewport: width, theme, fonts: await page.evaluate(() => Array.from(document.fonts).map(font => ({ family: font.family, status: font.status }))), limitation: 'Platform fallback fonts; not an exact production typography baseline.' }), contentType: 'application/json' });

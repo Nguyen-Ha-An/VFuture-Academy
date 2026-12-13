@@ -1,18 +1,17 @@
 import { useTranslations } from 'next-intl';
+import { ArrowUpRight, Paperclip, FileText } from 'lucide-react';
+import '@/features/workspace-ui/learner/explore.css';
 
 import { FrameScope, RenderScope } from '@/content-engine/render/render-context';
 import { StaticRichContent } from '@/features/ecosystem/ui/StaticRichContent';
 import type { LocalizedResource, ResourceListFilter } from '@/features/resources/service';
+import { learnerMediaHref } from '@/features/media/urls';
 import { DetailPage } from '@/features/workspace-ui/learner/DetailPage';
 import { PageHeader } from '@/features/workspace-ui/ui/PageHeader';
 import { Card, StateTag } from '@/features/workspace-ui/ui/primitives';
 import { routes } from '@/lib/routes';
 
 export type DetailTranslate = (key: string, values?: Record<string, string | number>) => string;
-
-function attachmentHref(src: LocalizedResource['attachments'][number]['src']) {
-  return 'url' in src ? src.url : `/api/v1/media/${encodeURIComponent(src.assetId)}`;
-}
 
 /**
  * Learner resource detail on DetailPage. The body is one Card; engine blocks inside it render flat
@@ -29,13 +28,20 @@ export function ResourceDetail({ resource, listContext, t }: { resource: Localiz
       tags={resource.pathways.length ? resource.pathways.map((pathway) => <StateTag key={pathway} plain>{t(`pathways.${pathway}`)}</StateTag>) : null}
       title={resource.title}
       lead={resource.summary}
-    />}
+    >
+      {resource.attachments.length > 0 && <a className="vf-explore-jump" href="#resource-attachments">
+        <Paperclip size={16} aria-hidden />{t('attachments')} ({resource.attachments.length})
+      </a>}
+    </PageHeader>}
     aside={hasAside ? <>
-      {resource.attachments.length ? <Card title={t('attachments')}>
+      {resource.attachments.length ? <Card title={t('attachments')} titleId="resource-attachments" focusableTitle>
         <ul className="vf-l-rows">{resource.attachments.map((attachment) => {
-          const href = attachmentHref(attachment.src);
+          const href = learnerMediaHref(attachment.src);
           return <li key={`${attachment.label}:${href}`}>
-            <a href={href} {...('url' in attachment.src ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className="vf-l-row vf-l-row-link">{attachment.label}<span aria-hidden="true" className="vf-l-row-arrow">↗</span></a>
+            <a href={href} {...('url' in attachment.src ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className="vf-l-row vf-l-row-link vf-resource-file">
+              {attachment.label}
+              {'url' in attachment.src ? <ArrowUpRight size={17} aria-hidden /> : <FileText size={17} aria-hidden />}
+            </a>
           </li>;
         })}</ul>
       </Card> : null}

@@ -1,0 +1,42 @@
+/* Scope account presentation to the learner shell and its portalled containers. */
+.vf-learner-refined :is(.vf-profile, .vf-lb) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.vf-profile .vf-profile-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  padding-top: .5rem;
+  margin-top: 1rem;
+  border-top: 1px solid var(--vf-line);
+}
+.vf-profile .vf-profile-jumps a,
+.vf-profile .vf-l-head-meta a,
+.vf-profile .vf-cert-verify a,
+.vf-lb .canvas-support-table a {
+  color: var(--vf-signal);
+  font-weight: 600;
+  text-underline-offset: .2em;
+}
+.vf-profile .vf-profile-jumps a {
+  display: inline-flex;
+  align-items: center;
+  font-size: .9rem;
+  min-height: 44px;
+}
+.vf-profile :is(.vf-profile-jumps, .vf-l-head-meta) a:hover { text-decoration: underline; }
+.vf-profile :is(.vf-h3, .vf-card-title)[id] { scroll-margin-top: calc(var(--canvas-header-height, 65px) + 1rem); }
+.vf-profile .vf-cert-side { background: var(--vf-signal-soft); }
+.vf-profile .vf-cert-fields dt { font-family: inherit; font-size: .875rem; line-height: 1.5; letter-spacing: normal; text-transform: none; }
+.vf-profile .vf-cert-verify a { user-select: all; }
+.vf-profile .vf-cert-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.vf-lb .canvas-support-table { font-variant-numeric: tabular-nums; }
+.vf-lb .canvas-support-table [aria-current="true"] { box-shadow: inset 3px 0 var(--vf-signal); }
+@media (max-width: 480px) {
+  .vf-profile :is(.vf-cert-main, .vf-cert-side) { padding: 1rem; }
+  .vf-profile .vf-cert-main { gap: 1rem; }
+  .vf-profile .vf-cert-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .vf-profile .vf-cert-actions > :is(a, button) { width: 100%; white-space: normal; }
+}

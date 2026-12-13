@@ -45,24 +45,26 @@ export function ExamIntro({
   const { settings } = exam;
   const remaining = Math.max(0, settings.attemptsAllowed - attemptsUsed);
   const availabilityState = examAvailability(exam, now);
+  const windowTime = (iso: string) => format.dateTime(new Date(iso), {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh', hourCycle: 'h23',
+  });
   const Title = headingLevel === 1 ? 'h1' : 'h2';
   const availability = settings.openAt && settings.closeAt
     ? t('intro.availabilityRange', {
-      open: format.dateTime(new Date(settings.openAt), { dateStyle: 'medium', timeStyle: 'short' }),
-      close: format.dateTime(new Date(settings.closeAt), { dateStyle: 'medium', timeStyle: 'short' }),
+      open: windowTime(settings.openAt),
+      close: windowTime(settings.closeAt),
     })
     : settings.openAt
       ? t('intro.opensAt', {
-        date: format.dateTime(new Date(settings.openAt), { dateStyle: 'medium', timeStyle: 'short' }),
+        date: windowTime(settings.openAt),
       })
       : settings.closeAt
         ? t('intro.closesAt', {
-          date: format.dateTime(new Date(settings.closeAt), { dateStyle: 'medium', timeStyle: 'short' }),
+          date: windowTime(settings.closeAt),
         })
         : t('intro.availableAnytime');
 
   const rules: Array<[string, string]> = [
-    [t('intro.availability'), availability],
     [t('intro.navigationLabel'), t(`navigation.${settings.navigation}`)],
     [t('intro.layoutLabel'), t(`layout.${settings.layout}`)],
     [t('intro.scoringLabel'), t(`scoring.${settings.scoringPolicy}`)],
@@ -99,6 +101,10 @@ export function ExamIntro({
         </ReadoutCell>
       </div>
 
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span className="font-medium">{t('intro.availability')}</span>
+        <span className="tabular-nums">{availability}{settings.openAt || settings.closeAt ? ' ICT' : null}</span>
+      </div>
       <details className="vf-l-disclosure">
         <summary>{t('intro.rules')}</summary>
         <dl className="m-0 grid gap-x-8 pb-4 min-[760px]:grid-cols-2">
@@ -114,7 +120,7 @@ export function ExamIntro({
       <div className="vf-exam-start flex flex-col gap-3 min-[760px]:flex-row min-[760px]:items-center min-[760px]:justify-between">
         <div className="min-w-0">
           <p className="m-0 text-sm text-muted-foreground" role="status">
-            {t(`intro.${availabilityState === 'checking'
+            {remaining === 0 ? t('intro.attemptsRemaining', { count: 0 }) : t(`intro.${availabilityState === 'checking'
               ? 'availabilityChecking'
               : availabilityState === 'upcoming'
                 ? 'availabilityUpcoming'

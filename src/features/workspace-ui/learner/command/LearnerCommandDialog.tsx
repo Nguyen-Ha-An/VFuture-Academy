@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { requestNavigation } from '@/lib/navigation-guard';
+import { requestLearnerNavigation } from '@/features/learner/guarded-navigation';
 import { commandFilter } from '@/lib/search-text';
 import { workspaceThemes, type WorkspaceTheme } from '../../theme';
 import { applyWorkspaceTheme } from '../../ui/ThemeSwitcher';
@@ -55,7 +55,7 @@ export function LearnerCommandDialog({ open, onOpenChange, destinations, returnF
   }
 
   const keywords = (key: string) => (t.has(`keywords.${key}`) ? t(`keywords.${key}`) : '');
-  const entries = learnerCommandEntries({ focus: key => focus(key), common: key => common(key), command: key => t(key), keywords }, destinations);
+  const entries = learnerCommandEntries({ focus: key => focus(key), common: key => common(key), command: key => t(key), keywords }, destinations, useLocale());
 
   function go(href: string) {
     pendingExit.current = { kind: 'route', href, from: window.location.pathname + window.location.search };
@@ -85,7 +85,7 @@ export function LearnerCommandDialog({ open, onOpenChange, destinations, returnF
         else returnFocus?.();
         return;
       }
-      void requestNavigation().then(allowed => {
+      void requestLearnerNavigation().then(allowed => {
         if (!mounted.current || openRef.current || generation.current !== closingGeneration
           || window.location.pathname + window.location.search !== action.from) return;
         if (allowed) router.push(action.href);

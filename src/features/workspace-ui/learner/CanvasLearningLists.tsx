@@ -1,3 +1,4 @@
+import { learnerActivityState } from './task-state';
 import Link from 'next/link';
 import { CanvasAlert } from '@/features/canvas/ui';
 import { BookOpen, ClipboardList, FileQuestion } from 'lucide-react';
@@ -25,9 +26,11 @@ export function CanvasTasks({ tasks, locale, compact = false, allTasks = false, 
   return <ul className={`canvas-task-list${compact ? ' canvas-task-list-compact' : ''}`}>{tasks.map(task => <li key={task.id}>
     <span className="canvas-task-symbol" aria-hidden="true">{task.kind === 'exam' ? <FileQuestion size={20} /> : task.kind === 'assignment' ? <ClipboardList size={20} /> : <BookOpen size={20} />}</span>
     <div><p className="canvas-task-kind">{task.kind === 'exam' ? copy.exam : task.kind === 'assignment' ? copy.assignment : copy.lesson}</p><Link href={task.href}>{task.title}</Link>{showCourse && <p className="canvas-muted">{task.courseTitle}</p>}
-      <p className="canvas-muted">{task.dueAt ? <time dateTime={task.dueAt}>{copy.due}: {canvasDate(task.dueAt, locale)}</time> : copy.noDue}</p>
+      <p className="canvas-muted">{task.kind === 'exam' && (task.openAt || task.closeAt)
+        ? [task.openAt && copy.examOpens + ' · ' + canvasDate(task.openAt, locale), task.closeAt && copy.examCloses + ' · ' + canvasDate(task.closeAt, locale)].filter(Boolean).join(' / ')
+        : task.dueAt ? <time dateTime={task.dueAt}>{copy.due}: {canvasDate(task.dueAt, locale)}</time> : copy.noDue}</p>
       {task.late === true && <p className="canvas-muted"><strong>{copy.submittedLate}</strong> · {copy.lateNote}</p>}</div>
-    {!compact && <span className="canvas-status" data-status={task.status}>{['completed', 'approved', 'graded'].includes(task.status) ? copy.completed : task.status === 'submitted' ? copy.submitted : task.status === 'in_review' ? copy.inReview : task.status === 'changes_requested' ? copy.changesRequested : task.status === 'in_progress' ? copy.inProgress : copy.pending}</span>}
+    {!compact && <span className="canvas-status" data-status={task.status}>{learnerActivityState(task, locale)}</span>}
   </li>)}</ul>;
 }
 export function CanvasResults({ results, locale, showCourse = true }: { results: CanvasResult[] | null; locale: string; showCourse?: boolean }) {

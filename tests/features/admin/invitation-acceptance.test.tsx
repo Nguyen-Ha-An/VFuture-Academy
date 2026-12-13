@@ -25,6 +25,17 @@ describe('InvitationAcceptance', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/admin/invitations/accept', expect.objectContaining({ method: 'POST', body: JSON.stringify({ token }) }));
   });
 
+  it('returns an expired session to login without automatically submitting the invitation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Provider><InvitationAcceptance token={token} destination="/app" canAccessAdmin={false} /></Provider>);
+    await userEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    const link = await screen.findByRole('link', { name: 'Sign in' });
+    expect(link).toHaveAttribute('href', '/login?next=%2Finvite%2F' + token);
+    expect(link).toHaveFocus();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a retryable failure without exposing invitation details', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: 'expired' } }), { status: 410, headers: { 'Content-Type': 'application/json' } }))

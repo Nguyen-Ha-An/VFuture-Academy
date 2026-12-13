@@ -66,6 +66,7 @@ function assignmentActivityState(
 }
 
 export type ItemPlayerProps = {
+  origin?: Record<string, string>;
   courseId: string;
   itemId: string;
   locale: Locale;
@@ -89,6 +90,7 @@ export function ItemPlayer(props: ItemPlayerProps) {
   const refreshConfirmedExam = useCallback(() => { router.refresh(); }, [router]);
   const t = useTranslations('learner.item');
   const activity = useTranslations('bench.learner.activity');
+  const notebook = useTranslations('notebook');
   const frame = useActivityProgress();
   const currentFrame = useRef(frame);
   currentFrame.current = frame;
@@ -97,6 +99,8 @@ export function ItemPlayer(props: ItemPlayerProps) {
   const [marking, setMarking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedWrites, setFailedWrites] = useState<string[]>([]);
+  const [pendingBlocks, setPendingBlocks] = useState<string[]>([]);
+  const [hasSavedBlock, setHasSavedBlock] = useState(false);
   const [retryingWrites, setRetryingWrites] = useState(false);
   const [leaveSaveFailed, setLeaveSaveFailed] = useState(false);
   const pendingDecision = useRef<((decision: boolean) => void) | null>(null);
@@ -116,6 +120,10 @@ export function ItemPlayer(props: ItemPlayerProps) {
       itemId: props.itemId,
       locale: props.locale,
       initialState,
+      origin: props.origin,
+      onBlockQueued: blockId => {
+        setPendingBlocks(current => current.includes(blockId) ? current : [...current, blockId]);
+      },
       assignmentSessions: props.assignmentSessions,
       onWriteError: (_error, target) => {
         const key = writeKey(target);
@@ -123,6 +131,10 @@ export function ItemPlayer(props: ItemPlayerProps) {
       },
       onWriteSuccess: (target) => {
         const key = writeKey(target);
+        if (target.kind === 'block') {
+          setPendingBlocks(current => current.filter(id => id !== target.blockId));
+          setHasSavedBlock(true);
+        }
         setFailedWrites((current) => current.filter((value) => value !== key));
         if (target.kind === 'viewed' && props.completionMode === 'view') {
           setCompleted(true);
@@ -211,6 +223,8 @@ export function ItemPlayer(props: ItemPlayerProps) {
     }
   };
 
+  const needsMark = props.completionMode === 'view' && !completed;
+  const navigationClass = needsMark ? 'vf-btn vf-btn-lg' : 'vf-btn vf-btn-primary vf-btn-lg';
   return (
     <div className="space-y-6">
       {props.progress && !frame ? (
@@ -242,6 +256,11 @@ export function ItemPlayer(props: ItemPlayerProps) {
         ) : null}
       </div>
 
+      {!error && failedWrites.length === 0 && (pendingBlocks.length > 0 || hasSavedBlock) ? (
+        <p data-block-save={pendingBlocks.length ? 'pending' : 'saved'} aria-live="polite" className="m-0 text-sm">
+          {pendingBlocks.length ? t('marking') : notebook('saved')}
+        </p>
+      ) : null}
       {failedWrites.length > 0 && !error ? (
         <div className="vf-notice" data-tone="fault" role="alert">
           <span className="vf-kicker">{activity('state.notSaved')}</span>
@@ -278,15 +297,15 @@ export function ItemPlayer(props: ItemPlayerProps) {
             ? (completed ? activity('viewedComplete') : null)
             : props.completionMode === 'activities' && !completed ? activity('activitiesRequired') : null}
           action={<>
-            {props.completionMode === 'view' && !completed ? (
-              <button type="button" onClick={() => void markComplete()} disabled={marking} className="vf-btn vf-btn-lg">
+            {needsMark ? (
+              <button type="button" onClick={() => void markComplete()} disabled={marking} className="vf-btn vf-btn-primary vf-btn-lg">
                 {marking ? t('marking') : t('markComplete')}
               </button>
             ) : null}
             {props.next ? (
-              <LearnerNavigationLink ref={primaryAction} href={props.next.href} className="vf-btn vf-btn-primary vf-btn-lg">{activity('next', { title: props.next.title })} <span aria-hidden="true">→</span></LearnerNavigationLink>
+              <LearnerNavigationLink ref={primaryAction} href={props.next.href} className={navigationClass}>{activity('next', { title: props.next.title })} <span aria-hidden="true">→</span></LearnerNavigationLink>
             ) : props.courseHref ? (
-              <LearnerNavigationLink ref={primaryAction} href={props.courseHref} className="vf-btn vf-btn-primary vf-btn-lg">{activity('backToCourse')}</LearnerNavigationLink>
+              <LearnerNavigationLink ref={primaryAction} href={props.courseHref} className={navigationClass}>{activity('backToCourse')}</LearnerNavigationLink>
             ) : null}
           </>}
         >

@@ -1,0 +1,62 @@
+/* Keep course identity and enrollment together without reserving space for an empty cover. */
+.vf-canvas .canvas-catalog .vf-page-head { margin-bottom: 0; }
+.vf-canvas .canvas-catalog .vf-seg { max-width: 100%; border-color: var(--vf-signal); }
+.vf-canvas .canvas-catalog .vf-seg a { color: var(--vf-signal); font-size: .9375rem; overflow-wrap: anywhere; }
+.vf-canvas .canvas-catalog .vf-seg a[aria-current='page'] { background: var(--vf-signal); color: var(--vf-signal-ink); }
+.vf-canvas .canvas-catalog .vf-seg a:not([aria-current]):hover { background: var(--vf-signal-soft); }
+.vf-canvas .canvas-catalog .vf-l-disclosure > summary {
+  font: 600 .9375rem/1.5 var(--app-font-sans);
+  color: var(--vf-signal);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.vf-canvas .canvas-catalog .course-library-completed[open] { padding-bottom: 1rem; }
+.vf-canvas .canvas-catalog .course-library-completed > summary { min-height: 3.5rem; }
+.vf-canvas .canvas-catalog .course-library-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: 1.125rem 1.25rem 0;
+}
+.vf-canvas .canvas-catalog .course-library-meta .canvas-course-color {
+  min-width: 2.25rem;
+  height: auto;
+  padding: .375rem .625rem;
+  border: 0;
+  border-radius: var(--vf-radius-control);
+  background: var(--vf-signal-soft);
+  font-size: .875rem;
+  justify-content: center;
+  overflow-wrap: anywhere;
+}
+.vf-canvas .canvas-catalog .course-library-meta .vf-tag {
+  font: 500 .8125rem/1.5 var(--app-font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.vf-canvas .canvas-catalog .canvas-course-card .canvas-course-body { padding-block: 1rem .375rem; }
+.vf-canvas .canvas-catalog .canvas-course-body h3 { margin: 0 0 .5rem; line-height: 1.35; }
+.vf-canvas .canvas-catalog .canvas-course-body > p { font-size: .875rem; overflow-wrap: anywhere; }
+.vf-canvas .canvas-catalog .canvas-course-body .course-library-needs {
+  color: var(--vf-pending);
+  background: var(--vf-pending-soft);
+  padding: .5rem .75rem;
+  margin-block: .5rem;
+}
+.vf-canvas .canvas-catalog .canvas-course-body .canvas-course-next {
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 3rem;
+  padding: 0;
+  margin-top: auto;
+  color: var(--vf-signal);
+  font-size: .9375rem;
+  font-weight: 600;
+}
+.vf-canvas .canvas-catalog .canvas-course-body p:last-of-type { margin-bottom: 1rem; }
+.vf-canvas .canvas-catalog .canvas-course-card:focus-within { border-color: var(--vf-signal); }

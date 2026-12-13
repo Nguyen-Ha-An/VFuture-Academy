@@ -16,5 +16,5 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const destination = entries.studio ? '/studio' as const
     : entries.grading ? '/grading' as const
       : entries.admin ? '/admin' as const : '/app' as const;
-  return <InvitationAcceptance token={token} destination={destination} canAccessAdmin={entries.admin !== null} />;
+  return <InvitationAcceptance key={token} token={token} destination={destination} canAccessAdmin={entries.admin !== null} />;
 }

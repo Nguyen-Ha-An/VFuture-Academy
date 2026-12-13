@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { getLocale } from 'next-intl/server';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +57,15 @@ describe('certificate verification page', () => {
 
     expect(state.verify).not.toHaveBeenCalled();
     expect(screen.getByRole('heading').textContent).toContain('Verification temporarily unavailable');
+  });
+
+  it('renders readable Vietnamese and a language choice without an account', async () => {
+    vi.mocked(getLocale).mockResolvedValueOnce('vi');
+    state.checkPublicRateLimit.mockReturnValue({ allowed: false, headers: new Headers() });
+    render(await CertificateVerificationPage({ params: Promise.resolve({ code: 'limited' }) }));
+    expect(screen.getByRole('heading').textContent).toBe('Tạm thời không thể xác minh');
+    expect(screen.getByRole('button').textContent).toBe('English');
+    expect(state.verify).not.toHaveBeenCalled();
   });
 
   it('shares one cached verification lookup between metadata and page rendering', async () => {

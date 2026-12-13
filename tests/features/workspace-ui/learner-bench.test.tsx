@@ -27,7 +27,7 @@ vi.mock('next-intl/server', () => ({
   getTranslations: vi.fn(async (namespace?: string) => createTranslator({ locale: 'en', messages, namespace: namespace as never })),
 }));
 vi.mock('@/lib/auth', () => ({ requireUser: mocks.requireUser }));
-vi.mock('@/features/catalog/service', () => ({ listCatalog: mocks.listCatalog, getCourse: mocks.getCourse }));
+vi.mock('@/features/catalog/service', () => ({ listMyCourses: mocks.listCatalog, listCatalog: mocks.listCatalog, getCourse: mocks.getCourse }));
 vi.mock('@/features/learner/summary', () => ({ readLearnerHome: mocks.readLearnerHome }));
 vi.mock('@/features/me/service', () => ({ branchIdForUser: vi.fn() }));
 vi.mock('@/features/skills/service', () => ({ passport: vi.fn(), SKILL_LEVELS: ['exposed', 'applied', 'demonstrated'] }));
@@ -86,8 +86,8 @@ describe('bench learner shell', () => {
     expect(container.querySelector('.vf-workspace')).toHaveAttribute('data-density', 'comfortable');
     expect(container.querySelector('.vf-workspace')).toHaveAttribute('data-theme', 'dark');
     const nav = screen.getByRole('navigation', { name: 'Global navigation' });
-    expect(within(nav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/app');
-    expect(within(nav).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Today' })).toHaveAttribute('href', '/app');
+    expect(within(nav).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('button', { name: 'Courses' })).toHaveAttribute('aria-haspopup', 'dialog');
     expect(within(nav).getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/app/explore');
     expect(within(nav).getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/app/calendar');
@@ -298,7 +298,7 @@ describe('bench learner dashboard', () => {
       { id: 'exam', courseId: 'py', title: 'Active assessment', courseTitle: 'Python for data', href: '/app/courses/py/items/assessment', dueAt: null, status: 'in_progress', kind: 'exam' },
     ];
     render(wrap(<AppShell><LearnerDashboardView data={dashboard()} tasks={tasks} results={[{ id: 'result', courseId: 'py', title: 'Recorded assessment', courseTitle: 'Python for data', href: '/app/courses/py/items/recorded', score: 0, maxScore: 10, status: 'graded', recordedAt: '2026-09-22T01:00:00Z' }]} announcements={[]} /></AppShell>));
-    expect(document.querySelector('#learner-main h1')).toHaveTextContent('Dashboard');
+    expect(document.querySelector('#learner-main h1')).toHaveTextContent('Today');
     expect(screen.getByText(/Hi Avery/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Resume lesson' })).toHaveAttribute('href', '/app/courses/emb/items/l-4-3');
     const active = screen.getByRole('region', { name: 'My courses' });
@@ -346,7 +346,7 @@ describe('bench learner dashboard', () => {
   it('distinguishes genuine first run from unavailable reads and preserves the real certificate without fake zero counts', () => {
     const data = dashboard({ state: 'first-run', resume: null, courses: [], exam: null, feedback: null, completion: { courseTitle: 'Embedded systems', part: 'VF-EMB-201' } });
     const view = render(wrap(<LearnerDashboardView data={data} tasks={[]} results={[]} announcements={[]} />));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Today');
     const firstRun = screen.getByRole('region', { name: 'My courses' });
     expect(within(firstRun).getByText('Choose a course to start learning.')).toBeVisible();
     expect(within(firstRun).getByRole('link', { name: 'Browse courses' })).toHaveAttribute('href', '/app/courses?tab=discover');

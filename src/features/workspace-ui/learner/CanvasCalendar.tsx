@@ -12,14 +12,14 @@ export function CanvasCalendar({ month, events, locale, hrefForMonth, now = new 
   const today = ictDay(now.toISOString());
   const title = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'vi-VN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(model.first);
   const eventLabel = (kind: string) => kind === 'exam_open' ? copy.examOpens : kind === 'exam_close' ? copy.examCloses : copy.due;
-  const sorted = events?.filter(event => ictDay(event.at).startsWith(model.key)).sort((a, b) => a.at.localeCompare(b.at)) ?? [];
+  const sorted = events?.filter(event => ictDay(event.at).startsWith(model.key)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) ?? [];
   const byDay = new Map<string, CanvasEvent[]>();
   for (const event of sorted) { const key = ictDay(event.at); byDay.set(key, [...(byDay.get(key) ?? []), event]); }
   return <section className="canvas-calendar" aria-label={copy.calendar}>
     <div className="canvas-toolbar canvas-calendar-toolbar"><h2>{title}</h2><div className="canvas-calendar-controls">
-      <CanvasButton href={hrefForMonth(model.previous)} variant="outline" size="lg" aria-label={copy.previousMonth}>‹</CanvasButton>
+      <CanvasButton href={model.key === '2000-01' ? undefined : hrefForMonth(model.previous)} disabled={model.key === '2000-01'} variant="outline" size="lg" aria-label={copy.previousMonth}>‹</CanvasButton>
       <CanvasButton href={hrefForMonth(calendarMonth(undefined, now).key)} variant="outline" size="lg">{copy.today}</CanvasButton>
-      <CanvasButton href={hrefForMonth(model.next)} variant="outline" size="lg" aria-label={copy.nextMonth}>›</CanvasButton>
+      <CanvasButton href={model.key === '2100-12' ? undefined : hrefForMonth(model.next)} disabled={model.key === '2100-12'} variant="outline" size="lg" aria-label={copy.nextMonth}>›</CanvasButton>
     </div></div>
     <p className="canvas-muted">{copy.calendarNote}</p>
     {events === null ? <CanvasAlert variant="warning">{copy.unavailable}</CanvasAlert> : <>

@@ -77,7 +77,7 @@ export function ProjectsBenchView({ projects, locale, filter, skills, courses }:
       kicker={learner('directory.kickers.projects')}
       title={t('title')}
       lead={t('description')}
-      actions={<Link href={routes.learner.newProject()} className="vf-btn vf-btn-primary vf-btn-lg">{t('openProposal')}</Link>}
+      actions={<Link href={routes.learner.newProject(filter)} className="vf-btn vf-btn-primary vf-btn-lg">{t('openProposal')}</Link>}
     />
     <DirectoryPage
       header={null}

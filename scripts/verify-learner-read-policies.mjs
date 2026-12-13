@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { loadPGlite } from './lib/admin-db-harness.mjs';
 import { createFullAdminDatabase } from './verify-admin-migrations.mjs';
 
@@ -106,6 +106,16 @@ try {
     try { await run(); }
     finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
   }
+  // Upgrade the existing policy on an already populated database. Grant only for
+  // this test role to ensure that the row checks and branch trigger actually run.
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261213000100_student_profile_update.sql', import.meta.url), 'utf8'));
+  await db.exec('grant update(profile_public, locale, branch_id) on public.profiles to authenticated');
+  await asLearner(learner, async () => {
+    const own = await db.query("update public.profiles set profile_public = true, locale = 'en' where id = $1 returning id, profile_public", [learner]);
+    assert.deepEqual(own.rows, [{id: learner, profile_public: true}]);
+    assert.equal((await db.query('update public.profiles set profile_public = true where id = $1 returning id', [peer])).rows.length, 0);
+    await assert.rejects(db.query("update public.profiles set branch_id = 'dewey' where id = $1", [learner]), /cannot change their own branch/);
+  });
   async function assertVisible(table, column, expected) {
     const rows = (await db.query(`select ${column} as value from public.${table} order by 1`)).rows;
     assert.deepEqual(rows.map(row => row.value), expected.toSorted(), table);
