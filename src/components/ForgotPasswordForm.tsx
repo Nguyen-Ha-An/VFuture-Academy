@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { Button, Input } from '@/components/ui/classic';
 import { PendingSubmit } from '@/features/workspace-ui/auth/PendingSubmit';
 import { Kicker } from '@/features/workspace-ui/ui/primitives';
+import { recoveryReturnPath, rememberRecoveryReturn } from '@/lib/identity/recovery-return';
 import { routes } from '@/lib/routes';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
@@ -27,6 +28,7 @@ function LegacyForgotPasswordForm({ bench = false }: { bench?: boolean } = {}) {
   const t = useTranslations('auth');
   const tb = useTranslations('bench.auth');
   const searchParams = useSearchParams();
+  const next = recoveryReturnPath(searchParams.get('next'));
   const linkExpired = searchParams.get('error') === 'expired';
   const emailRef = useRef<HTMLInputElement>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -52,7 +54,10 @@ function LegacyForgotPasswordForm({ bench = false }: { bench?: boolean } = {}) {
       const { error } = await supabaseBrowser().auth.resetPasswordForEmail(parsed.data.email, { redirectTo: recoveryUrl() });
       // A neutral confirmation on success keeps the form from disclosing which addresses have accounts.
       if (error) setServerError(t('genericError'));
-      else setStatus(t('resetEmailSent'));
+      else {
+        rememberRecoveryReturn(next);
+        setStatus(t('resetEmailSent'));
+      }
     } catch {
       setServerError(t('genericError'));
     } finally {
@@ -75,7 +80,7 @@ function LegacyForgotPasswordForm({ bench = false }: { bench?: boolean } = {}) {
           ? <PendingSubmit className="min-h-11 w-full" disabled={submitting || coolingDown} label={t('sendResetLink')} pendingLabel={tb('pending.sendResetLink')} />
           : <Button type="submit" className="min-h-11 w-full" disabled={submitting || coolingDown}>{t('sendResetLink')}</Button>}
       </form>
-      <p className="mt-6 text-center text-sm text-muted-foreground"><Link href={routes.auth.login()} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('backToLogin')}</Link></p>
+      <p className="mt-6 text-center text-sm text-muted-foreground"><Link href={routes.auth.login({ next })} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('backToLogin')}</Link></p>
     </section>
   );
 }

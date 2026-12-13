@@ -164,3 +164,30 @@
 @media (max-width: 767px) {
   .canvas-review-workbench .canvas-review-outline { position: static; max-height: 16rem; }
 }
+
+/* A separate page canvas for learners keeps staff workspaces and native controls intact. */
+.vf-canvas.vf-learner-refined { --student-page: #f7f9fa; --vf-line-strong: #788590; }
+@media (prefers-color-scheme: dark) {
+  .vf-canvas.vf-learner-refined:not([data-theme='light']) { --student-page: var(--vf-bg); --vf-line-strong: #8492a2; }
+}
+.vf-canvas.vf-learner-refined[data-theme='dark'] { --student-page: var(--vf-bg); --vf-line-strong: #8492a2; }
+.vf-canvas.vf-learner-refined .canvas-learner-body { background: var(--student-page); }
+.vf-canvas.vf-learner-refined .canvas-learner-header { background: var(--vf-surface); }
+.vf-canvas.vf-learner-refined .canvas-panel { background: var(--vf-surface); }
+.vf-canvas.vf-learner-refined .canvas-status:is([data-status="expired"],[data-status="changes_requested"]) {
+  color: var(--vf-fault); background: var(--vf-fault-soft);
+}
+.vf-canvas.vf-learner-refined .canvas-status:is([data-status="pending_manual"],[data-status="in_review"],[data-status="submitted"],[data-status="submitted_late"]) {
+  color: var(--vf-pending); background: var(--vf-pending-soft);
+}
+.vf-canvas.vf-learner-refined .canvas-status:is([data-status="approved"],[data-status="completed"],[data-status="graded"]) {
+  color: var(--vf-signal); background: var(--vf-signal-soft);
+}
+.vf-learner-refined .canvas-course-links a[aria-current="page"] {
+  background: var(--vf-signal-soft); color: var(--vf-signal); border-inline-start-color: var(--vf-signal);
+}
+.vf-learner-refined :is(.canvas-result-score, .canvas-calendar time) { font-variant-numeric: tabular-nums; }
+.vf-learner-refined .canvas-task-list a { display: inline-flex; align-items: center; min-height: 36px; overflow-wrap: anywhere; }
+.vf-learner-refined .canvas-task-list .canvas-task-kind { margin-bottom: 0; }
+.vf-learner-refined .canvas-calendar .canvas-agenda a { display: inline-block; padding-block: 6px; }
+.vf-learner-refined main :is(a,button,input,select,textarea):focus-visible { outline: 2px solid var(--vf-signal); outline-offset: 2px; }

@@ -14,7 +14,7 @@ import { Kicker } from '@/features/workspace-ui/ui/primitives';
 import { navigateAfterAuth } from '@/lib/post-auth-navigation';
 import { routes } from '@/lib/routes';
 import { notifyIdentityChanged } from '@/lib/identity/browser-session';
-import { safeInternalPath } from '@/lib/safe-internal-path';
+import { useAuthDestination } from '@/lib/identity/use-auth-destination';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
 const credentialsSchema = z.object({ email: z.string().trim().email(), password: z.string().min(8) });
@@ -77,7 +77,7 @@ function LegacyAuthForm({ mode, bench = false }: AuthFormProps) {
   const tb = useTranslations('bench.auth');
   const locale = useLocale();
   const searchParams = useSearchParams();
-  const next = safeInternalPath(searchParams.get('next'));
+  const next = useAuthDestination(searchParams.get('next'));
   const popup = useAuthPopup(next, locale === 'en');
   const callbackReason = searchParams.get('error');
   const initialCallbackError = callbackReason === 'cancelled'
@@ -212,7 +212,7 @@ function LegacyAuthForm({ mode, bench = false }: AuthFormProps) {
       {bench ? <Kicker>{callbackReason === 'expired' ? tb('kicker.linkExpired') : tb(mode === 'login' ? 'kicker.login' : 'kicker.signup')}</Kicker> : null}
       <h1 id="auth-title" className={bench ? 'vf-title-sm' : 'text-2xl font-semibold'}>{title}</h1>
       <p className="mt-2 text-sm text-muted-foreground">{mode === 'login' ? t('loginDescription') : t('signupDescription')}</p>
-      <div className="mt-6 space-y-3">
+      <div className="entrance-providers mt-6 space-y-3">
         <Button type="button" className="min-h-11 w-full bg-secondary text-secondary-foreground hover:bg-secondary/80" onClick={() => signInWithProvider('google')} disabled={submitting || popup.busy}>{t('continueGoogle')}</Button>
         <Button type="button" className="min-h-11 w-full bg-secondary text-secondary-foreground hover:bg-secondary/80" onClick={() => signInWithProvider('azure')} disabled={submitting || popup.busy}>{locale === 'en' ? 'Microsoft · approved @vfuturelabs.org staff' : 'Microsoft · nhân sự @vfuturelabs.org đã được duyệt'}</Button>
       </div>
@@ -230,7 +230,7 @@ function LegacyAuthForm({ mode, bench = false }: AuthFormProps) {
           : <Button type="submit" className="min-h-11 w-full" disabled={submitting || coolingDown || popup.busy}>{submitLabel}</Button>}
         {mode === 'login' ? <Button type="button" className="min-h-11 w-full bg-secondary text-secondary-foreground hover:bg-secondary/80" onClick={sendMagicLink} disabled={submitting || coolingDown || popup.busy}>{t('emailMagicLink')}</Button> : null}
       </form>
-      {mode === 'login' ? <p className="mt-4 text-center text-sm"><Link href={routes.auth.forgotPassword()} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('forgotPassword')}</Link></p> : null}
+      {mode === 'login' ? <p className="mt-4 text-center text-sm"><Link href={routes.auth.forgotPassword(next === routes.learner.dashboard() ? undefined : { next })} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{t('forgotPassword')}</Link></p> : null}
       <p className="mt-6 text-center text-sm text-muted-foreground">{mode === 'login' ? t('needAccount') : t('haveAccount')} <Link href={alternateHref} className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{mode === 'login' ? t('openSignup') : t('openLogin')}</Link></p>
 
     </section>

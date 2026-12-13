@@ -45,7 +45,12 @@ export function QuizRenderer({ block, runtime, depth = 0 }: { block: QuizBlock; 
   const [checkErrors, setCheckErrors] = useState<Record<string, true>>({});
   const L = runtime.locale;
   const Title = useSectionTag();
-  const questions = useMemo(() => { const qs = block.questions as unknown as LearnerQuestion[]; return settings.shuffleQuestions ? seededShuffle(qs, `${block.id}:${state.submissions}`) : qs; }, [block.questions, block.id, settings.shuffleQuestions, state.submissions]);
+  // Results must stay next to the questions in the order the student answered.
+  const round = state.last ? Math.max(0, state.submissions - 1) : state.submissions;
+  const questions = useMemo(() => {
+    const qs = block.questions as unknown as LearnerQuestion[];
+    return settings.shuffleQuestions ? seededShuffle(qs, `${block.id}:${round}`) : qs;
+  }, [block.questions, block.id, settings.shuffleQuestions, round]);
   const persist = (next: QuizState) => { latestState.current = next; setState(next); runtime.setBlockState(block.id, next); };
   const setAnswer = (question: LearnerQuestion, value: unknown) => {
     if (busyRef.current || !mounted.current) return;
@@ -101,8 +106,13 @@ export function QuizRenderer({ block, runtime, depth = 0 }: { block: QuizBlock; 
   // A 0% pass mark is no requirement, so it is not shown.
   const meta = [plural(L, questions.length, engineStrings.quiz.questions[L]), settings.mode === 'graded' ? tr(L, engineStrings.quiz.graded) : null, settings.passPercent ? tr(L, engineStrings.quiz.passMark, { percent: settings.passPercent }) : null].filter(Boolean).join(' · ');
   return (
-    <section role="region" aria-label={title} className={blockFrame(depth)}>
+    <section role="region" aria-label={title} className={blockFrame(depth)} data-quiz-mode={settings.mode} aria-busy={busy}>
       <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><Title className="text-lg font-semibold">{title}</Title><p className="text-sm text-muted-foreground">{meta}</p></header>
+      {finishPractice && !submitted && runtime.mode === 'learner' ? (
+        <p className="mb-4 border-l-2 border-primary pl-3 text-sm text-muted-foreground">
+          {t(L, 'Kiểm tra từng câu để xem phản hồi. Chọn “Hoàn tất luyện tập” để ghi nhận lần làm bài.', 'Check individual answers for feedback. Choose “Finish practice” to record your attempt.')}
+        </p>
+      ) : null}
       {block.intro ? <div className="mb-3"><RichContentView content={asRich(block.intro)} runtime={runtime} /></div> : null}
       <div className="flex flex-col gap-4">
         {questions.map((q, i) => (
@@ -116,7 +126,7 @@ export function QuizRenderer({ block, runtime, depth = 0 }: { block: QuizBlock; 
         ))}
       </div>
       <footer className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">
-        {state.last ? <p className="font-medium">{t(L, 'Kết quả', 'Score')}: {state.last.points}/{state.last.maxPoints} ({state.last.percent}%){state.last.passed !== undefined ? ` · ${state.last.passed ? t(L, 'Đạt', 'Passed') : t(L, 'Chưa đạt', 'Not passed')}` : ''}</p> : null}
+        {state.last ? <p aria-live="polite" data-score className="font-medium">{t(L, 'Kết quả', 'Score')}: {state.last.points}/{state.last.maxPoints} ({state.last.percent}%){state.last.passed !== undefined ? ` · ${state.last.passed ? t(L, 'Đạt', 'Passed') : t(L, 'Chưa đạt', 'Not passed')}` : ''}</p> : null}
         {settings.feedback !== 'per_question' || settings.mode === 'graded' || finishPractice ? (!submitted ? <button type="button" onClick={submit} disabled={busy || pendingUploads > 0 || (attemptsLeft !== null && attemptsLeft <= 0)} className={buttonClass.primary}>{finishPractice ? t(L, 'Hoàn tất luyện tập', 'Finish practice') : t(L, 'Nộp bài', 'Submit')}</button> : attemptsLeft === null || attemptsLeft > 0 ? <button type="button" onClick={retry} className={buttonClass.secondary}>{t(L, 'Làm lại', 'Try again')}</button> : null) : null}
         {pendingUploads > 0 ? <p role="status" className="text-sm text-muted-foreground">{t(L, 'Đợi tệp tải lên xong trước khi kiểm tra hoặc nộp bài.', 'Wait for uploads to finish before checking or submitting.')}</p> : null}
         {attemptsLeft !== null ? <span className="text-sm text-muted-foreground">{plural(L, attemptsLeft, engineStrings.quiz.attemptsLeft[L])}</span> : null}

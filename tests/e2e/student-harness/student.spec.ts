@@ -81,7 +81,7 @@ async function viewport(page: Page) {
 }
 
 async function selectedNavigationContrast(surface: ReturnType<Page['getByRole']>, locale: string, info: TestInfo) {
-  const selected = surface.getByRole('link', { name: locale === 'en' ? 'Dashboard' : 'Tổng quan', exact: true });
+  const selected = surface.getByRole('link', { name: locale === 'en' ? 'Today' : 'Hôm nay', exact: true });
   await expect(selected).toHaveAttribute('aria-current', 'page');
   for (const state of ['default', 'hover', 'focus'] as const) {
     if (state === 'hover') await selected.hover();

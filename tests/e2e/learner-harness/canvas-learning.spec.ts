@@ -15,7 +15,7 @@ for (const locale of ['en', 'vi'] as const) {
       await page.goto('/app');
       const continueButton = page.locator('[data-canvas-action="continue"]');
       await expect(continueButton).toBeVisible();
-      await expect(continueButton).toHaveAttribute('href', '/app/courses/active/items/long');
+      await expect(continueButton).toHaveAttribute('href', '/app/courses/active/items/exam');
       expect(await continueButton.evaluate(element => getComputedStyle(element).color !== getComputedStyle(element).backgroundColor)).toBe(true);
       expect(await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze().then(result => result.violations)).toEqual([]);
       await page.locator('a[href="/app/tasks"]').click();
@@ -41,9 +41,11 @@ for (const locale of ['en', 'vi'] as const) {
       const optional = page.getByRole('link', { name: /Optional practice/ });
       await expect(optional).toContainText(messages.learner.course.optional);
       await optional.click();
-      await expect(page).toHaveURL(/items\/optional$/);
+      await expect(page).toHaveURL(/items\/optional\?view=modules$/);
+      await page.locator('a.vf-focus-back').click();
+      await expect(nav.locator('a[href*="view=modules"]')).toHaveAttribute('aria-current', 'page');
       await page.goto('/app/courses/active?view=assignments');
-      await expect(page.getByRole('link', { name: 'Community research assignment', exact: true })).toHaveAttribute('href', '/app/courses/active/items/research-assignment');
+      await expect(page.getByRole('link', { name: 'Community research assignment', exact: true })).toHaveAttribute('href', '/app/courses/active/items/research-assignment?view=assignments');
       await page.goto('/app/courses/active?view=grades');
       const gradeScore = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Recorded module exam', exact: true }) }).getByRole('cell', { name: /7\.5\s*\/\s*10/ });
       await expect(gradeScore).toHaveCount(1);
@@ -145,4 +147,19 @@ test('learner account theme updates real InstUI action colors without reloading'
   await tray.getByRole('option', { name: 'Light', exact: true }).click();
   await expect(theme).toHaveValue('Light');
   await expect.poll(() => action.evaluate(element => getComputedStyle(element).color)).toBe(light);
+});
+
+for (const lang of ['vi','en']) test('Today puts the exam before filters on a phone · ' + lang, async ({ page }) => {
+  await page.addInitScript(value => sessionStorage.setItem('fixture-locale', value), lang);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/app');
+    await expect(page.locator('main h1')).toHaveText(lang === 'vi' ? 'Hôm nay' : 'Today');
+    const action = page.locator('[data-canvas-action="continue"]');
+    await expect(action).toHaveAttribute('href', '/app/courses/active/items/exam');
+    await expect(action).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
+  await page.locator('[data-canvas-action="continue"]').click();
+  await expect(page.locator('main h1')).toContainText('Module exam');
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import type { ProfileSettings as ProfileSettingsValue } from '@/features/profile/service';
@@ -11,12 +12,9 @@ import { handlePrefix, handleSuffix } from '@/lib/profile-handle';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-/**
- * The profile "Public profile" card: handle and visibility forms with vf-label labels, vf-btn
- * buttons and a Notice for the saved/failed status (DESIGN D14). A saved handle is broadcast as
- * `profile-handle-saved` so the head meta (ProfileHandle) follows without a refresh.
- */
+/** Keep the two drafts independent when a confirmed write refreshes the account tray. */
 export function ProfileSettings({ initial }: { initial: ProfileSettingsValue }) {
+  const router = useRouter();
   const t = useTranslations('profile.settings');
   const prefix = handlePrefix(initial.handle);
   const [handle, setHandle] = useState(handleSuffix(initial.handle));
@@ -39,9 +37,12 @@ export function ProfileSettings({ initial }: { initial: ProfileSettingsValue }) 
         body: JSON.stringify({ handle: prefix + handle }),
       });
       if (response.ok) {
+        const result = await response.json();
+        if (result?.data?.handle !== prefix + handle) throw new Error('Handle update was not confirmed');
         setSavedHandle(handle);
         setHandleState('saved');
         window.dispatchEvent(new CustomEvent('profile-handle-saved', { detail: { handle: prefix + handle } }));
+        router.refresh();
         return;
       }
       setHandleError(response.status === 409 ? 'taken' : response.status === 429 ? 'rateLimited' : 'generic');
@@ -61,8 +62,14 @@ export function ProfileSettings({ initial }: { initial: ProfileSettingsValue }) 
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ profilePublic }),
       });
-      if (response.ok) setSavedPublic(profilePublic);
-      setVisibilityState(response.ok ? 'saved' : 'error');
+      if (!response.ok || (await response.json())?.data?.profilePublic !== profilePublic) {
+        setVisibilityState('error');
+        return;
+      }
+      setSavedPublic(profilePublic);
+      setVisibilityState('saved');
+      window.dispatchEvent(new CustomEvent('profile-visibility-saved', { detail: { profilePublic } }));
+      router.refresh();
     } catch {
       setVisibilityState('error');
     }
@@ -96,7 +103,7 @@ export function ProfileSettings({ initial }: { initial: ProfileSettingsValue }) 
             }}
             minLength={3}
             maxLength={32}
-            pattern="[a-z0-9][a-z0-9_-]{2,31}"
+            pattern="[a-z0-9][a-z0-9_\-]{2,31}"
             aria-describedby="profile-handle-prefix profile-handle-hint profile-handle-status"
             aria-invalid={handleState === 'error'}
             messages={handleState === 'error' ? [{ type: 'error', text: t('errorLabel') }] : []}

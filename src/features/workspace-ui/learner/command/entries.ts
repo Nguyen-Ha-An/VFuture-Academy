@@ -1,3 +1,4 @@
+import { learnerDestinations } from '@/features/learner/destinations';
 import { routes } from '@/lib/routes';
 
 /**
@@ -17,7 +18,7 @@ export type LearnerCommandEntry = {
   label: string;
   /** The other locale's label plus synonyms, searched after the label. */
   keywords: string;
-  /** Section code (A1–A3) shown beside Go to entries. */
+  /** Section code (A1–A6) shown beside Go to entries. */
   code?: string;
   /** The `g` then digit shortcut from BenchBar, for Go to entries. */
   shortcutKey?: string;
@@ -37,7 +38,7 @@ export type LearnerCommandTranslators = {
   keywords: (key: string) => string;
 };
 
-export function learnerCommandEntries({ focus, common, command, keywords }: LearnerCommandTranslators, destinations: LearnerCommandDestinations = {}): LearnerCommandEntry[] {
+export function learnerCommandEntries({ focus, common, command, keywords }: LearnerCommandTranslators, destinations: LearnerCommandDestinations = {}, locale = 'en'): LearnerCommandEntry[] {
   const entry = (group: LearnerCommandGroup, key: string, href: string, label: string, extra: Partial<LearnerCommandEntry> = {}): LearnerCommandEntry =>
     ({ id: `${group}:${key}`, group, href, label, keywords: keywords(key), ...extra });
   const profile = routes.learner.profile();
@@ -47,10 +48,10 @@ export function learnerCommandEntries({ focus, common, command, keywords }: Lear
     { key: 'admin', href: destinations.admin, label: common('openAdmin') },
   ].flatMap(item => item.href ? [entry('workspaces', item.key, item.href, item.label)] : []);
   return [
-    // Same order, codes and digits as AppShell's bench nav and useSectionShortcuts.
-    entry('goTo', 'learning', routes.learner.dashboard(), focus('learning'), { code: 'A1', shortcutKey: '1' }),
-    entry('goTo', 'courses', routes.learner.courses(), focus('courses'), { code: 'A2', shortcutKey: '2' }),
-    entry('goTo', 'explore', routes.learner.explore(), focus('explore'), { code: 'A3', shortcutKey: '3' }),
+    ...learnerDestinations(locale).map(({ key, href, label, keywords: search, code, shortcutKey }) => ({
+      id: `goTo:${key}`, group: 'goTo' as const, href, label, code, shortcutKey,
+      keywords: ['learning', 'courses', 'explore'].includes(key) ? `${search} ${keywords(key)}` : search,
+    })),
     entry('explore', 'resources', routes.learner.resources(), focus('resources')),
     entry('explore', 'opportunities', routes.learner.opportunities(), focus('opportunities')),
     entry('explore', 'projects', routes.learner.projects(), focus('projects')),

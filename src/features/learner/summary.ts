@@ -10,10 +10,11 @@ import {
   type OpportunityContext,
   type OpportunityDatabase,
 } from '@/features/opportunities/service';
-import { createSubmissionsService, type SubmissionDatabase } from '@/features/submissions/service';
+import type { listMyCourses } from '@/features/catalog/service';
+import type { ActionItem } from './next-action';
 import type { Actor } from '@/lib/permissions';
 import { supabaseService } from '@/lib/supabase/server';
-import { recordOf, recordsOf, type LearnerDatabase } from '@/features/learning/shared';
+import { databaseFailure, recordOf, recordsOf, type LearnerDatabase } from '@/features/learning/shared';
 import { createXpService, type XpDatabase } from '@/features/xp/service';
 
 export type LearnerRewards = {
@@ -38,7 +39,8 @@ export type LearnerRewards = {
 };
 
 export type LearnerHomeSummary = {
-  rewards: LearnerRewards;
+  actionItems?: ActionItem[];
+  rewards: { profile: Pick<LearnerRewards['profile'], 'displayName' | 'handle'>; certificates: LearnerRewards['certificates'] };
   continueLearning: LearningTarget | null;
   nextRequired: LearningTarget | null;
   upcomingExam: (LearningTarget & { openAt: string | null; closeAt: string | null }) | null;
@@ -47,6 +49,8 @@ export type LearnerHomeSummary = {
 };
 
 export type LearnerFeedback = LearningTarget & {
+  submissionId?: string;
+  blockId?: string;
   decision: 'approved' | 'changes_requested';
   message: string;
   at: string;
@@ -54,7 +58,6 @@ export type LearnerFeedback = LearningTarget & {
 
 export type LearnerHomeDependencies = {
   recommended(context: OpportunityContext): Promise<LocalizedOpportunity | undefined>;
-  listSubmissions(actor: Actor, courseId: string, itemId: string): Promise<unknown[]>;
 };
 
 export type LearningTarget = {
@@ -161,21 +164,20 @@ function defaultHomeDependencies(database: LearnerDatabase): LearnerHomeDependen
     database: database as unknown as OpportunityDatabase,
     requirePermission: async () => { throw new Error('Learner summary cannot mutate opportunities'); },
   });
-  const submissions = createSubmissionsService({ database: database as unknown as SubmissionDatabase });
   return {
     recommended: (context) => opportunities.recommended(context),
-    listSubmissions: (actor, courseId, itemId) => submissions.listMine(actor, courseId, itemId),
   };
 }
 
 function releasedFeedback(
   targets: Array<LearningTarget & { versionId: string }>,
-  histories: unknown[][],
+  submissions: Record<string, unknown>[],
   locale: Locale,
 ): LearnerFeedback | null {
-  const candidates = targets.flatMap((target, index) => histories[index].flatMap((value) => {
+  const candidates = targets.flatMap(target => submissions.flatMap((value) => {
     const submission = recordOf(value);
-    if (!submission || submission.course_version_id !== target.versionId) return [];
+    if (!submission || submission.course_version_id !== target.versionId || submission.item_id !== target.itemId
+      || (target.kind === 'lesson' && !submission.block_id)) return [];
     const grades = Array.isArray(submission.grades) ? recordsOf(submission.grades) : [recordOf(submission.grades)].filter(Boolean) as Record<string, unknown>[];
     return grades.flatMap((grade) => {
       if (grade.released !== true || (grade.decision !== 'approved' && grade.decision !== 'changes_requested')) return [];
@@ -189,6 +191,8 @@ function releasedFeedback(
         itemId: target.itemId,
         itemTitle: target.itemTitle,
         kind: target.kind,
+        ...(typeof submission.id === 'string' ? { submissionId: submission.id } : {}),
+        ...(typeof submission.block_id === 'string' ? { blockId: submission.block_id } : {}),
         decision: grade.decision,
         message,
         at,
@@ -204,25 +208,35 @@ export async function readLearnerHome(
   database: LearnerDatabase = supabaseService() as unknown as LearnerDatabase,
   now = new Date(),
   dependencies: LearnerHomeDependencies = defaultHomeDependencies(database),
+  courses?: Awaited<ReturnType<typeof listMyCourses>>,
 ): Promise<LearnerHomeSummary> {
-  const [rewards, enrollmentResult, branchId] = await Promise.all([
-    readLearnerRewards(actor, locale, database),
-    database.from('enrollments')
+  const [profileResult, enrollmentResult, branchId] = await Promise.all([
+    database.from('profiles').select('display_name,handle').eq('id', actor.userId).maybeSingle(),
+    courses ? { error: null, data: courses.map(course => ({
+      course_id: course.id, course_version_id: course.enrollment.courseVersionId, status: course.enrollment.status,
+    })) } : database.from('enrollments')
       .select('course_id,course_version_id,status,enrolled_at,branch_id,branch_scope_known')
       .eq('user_id', actor.userId)
       .in('status', ['active', 'completed'])
       .order('enrolled_at', { ascending: false }),
-    loadAudienceBranchId(database, actor),
+    courses ? null : loadAudienceBranchId(database, actor),
   ]);
-  const candidates = enrollmentResult.error ? [] : recordsOf(enrollmentResult.data).filter((row) => (
+  // The certificate slot streams separately. XP and profile evidence belong to Profile.
+  const profile = recordOf(profileResult.data);
+  const rewards = { profile: {
+    displayName: typeof profile?.display_name === 'string' ? profile.display_name : '',
+    handle: typeof profile?.handle === 'string' ? profile.handle : null,
+  }, certificates: [] };
+  databaseFailure(enrollmentResult.error, 'Course enrollments unavailable');
+  const candidates = recordsOf(enrollmentResult.data).filter((row) => (
     typeof row.course_id === 'string'
       && typeof row.course_version_id === 'string'
       && (row.status === 'active' || row.status === 'completed')
   ));
-  const enrollments = await membershipEligibleEnrollments(actor, candidates, database);
+  const enrollments = courses ? candidates : await membershipEligibleEnrollments(actor, candidates, database);
   const versionIds = [...new Set(enrollments.map((row) => row.course_version_id as string))];
   if (versionIds.length === 0) {
-    const recommended = await dependencies.recommended({ userId: actor.userId, branchId, locale, now });
+    const recommended = courses ? null : await dependencies.recommended({ userId: actor.userId, branchId, locale, now });
     return {
       rewards,
       continueLearning: null,
@@ -233,10 +247,14 @@ export async function readLearnerHome(
     };
   }
 
-  const outlinesResult = await database.from('course_version_outline')
+  const outlinesResult = courses ? { error: null, data: courses.map(course => ({
+    course_id: course.id, version_id: course.enrollment.courseVersionId, outline: course.outline,
+    meta: { title: course.title }, default_language: course.defaultLocale,
+  })) } : await database.from('course_version_outline')
     .select('version_id,course_id,outline,meta,default_language')
     .in('version_id', versionIds);
-  const outlinesByVersion = new Map((outlinesResult.error ? [] : recordsOf(outlinesResult.data))
+  databaseFailure(outlinesResult.error, 'Course outlines unavailable');
+  const outlinesByVersion = new Map(recordsOf(outlinesResult.data)
     .map((row) => localizedOutlineRow(row, locale))
     .filter(({ versionId, courseId }) => versionId && courseId)
     .map((outline) => [outline.versionId, outline] as const));
@@ -269,25 +287,25 @@ export async function readLearnerHome(
       .select('course_version_id,item_id,passed')
       .eq('user_id', actor.userId)
       .in('course_version_id', activeVersionIds) : Promise.resolve(emptyResult),
-    activeVersionIds.length > 0 ? database.from('assignment_submissions')
-      .select('course_version_id,item_id,status,submitted_at,grades(decision,released)')
+    database.from('assignment_submissions')
+      .select('id,course_version_id,item_id,block_id,status,submitted_at,grades(decision,released,feedback,graded_at)')
       .eq('user_id', actor.userId)
-      .in('course_version_id', activeVersionIds)
-      .order('submitted_at', { ascending: false }) : Promise.resolve(emptyResult),
+      .in('course_version_id', versionIds)
+      .order('submitted_at', { ascending: false }),
     activeVersionIds.length > 0 ? database.from('activity_state')
       .select('course_version_id,item_id,updated_at')
       .eq('user_id', actor.userId)
       .in('course_version_id', activeVersionIds)
       .order('updated_at', { ascending: false })
       .limit(50) : Promise.resolve(emptyResult),
-    examIds.length > 0
+    !courses && examIds.length > 0
       ? database.from('course_version_item_renders')
         .select('version_id,item_id,locale,payload')
         .in('version_id', activeVersionIds)
         .in('item_id', examIds)
         .in('locale', renderLocales)
       : Promise.resolve({ data: [], error: null }),
-    examIds.length > 0 ? database.from('exam_attempts')
+    !courses && examIds.length > 0 ? database.from('exam_attempts')
       .select('id,user_id,course_version_id,item_id,status,started_at')
       .eq('user_id', actor.userId)
       .in('course_version_id', activeVersionIds)
@@ -295,7 +313,8 @@ export async function readLearnerHome(
       .order('started_at', { ascending: false })
       .order('id', { ascending: false }) : Promise.resolve(emptyResult),
   ]);
-  const lessons = lessonsResult.error ? [] : recordsOf(lessonsResult.data);
+  databaseFailure(lessonsResult.error, 'Learning progress unavailable');
+  const lessons = recordsOf(lessonsResult.data);
   const exams = examsResult.error ? [] : recordsOf(examsResult.data);
   const assignments = assignmentsResult.error ? [] : recordsOf(assignmentsResult.data);
   const complete = (target: (typeof targets)[number]) => {
@@ -304,7 +323,7 @@ export async function readLearnerHome(
       || lessons.some((row) => row.course_version_id === target.versionId && row.item_id === target.itemId && row.status === 'completed');
     return assignments.some((row) => row.course_version_id === target.versionId
       && row.item_id === target.itemId
-      && recordsOf(row.grades).some((grade) => grade.released === true && grade.decision === 'approved'));
+      && (Array.isArray(row.grades) ? recordsOf(row.grades) : recordsOf([row.grades])).some((grade) => grade.released === true && grade.decision === 'approved'));
   };
   const strip = ({ versionId: _versionId, required: _required, enrollmentStatus: _enrollmentStatus, ...target }: (typeof targets)[number]): LearningTarget => target;
   // The additional read can improve resume priority, but cannot remove the existing
@@ -358,18 +377,24 @@ export async function readLearnerHome(
     return !complete(target) ? [{ ...strip(target), openAt, closeAt }] : [];
   }).sort((a, b) => Date.parse(a.openAt ?? a.closeAt ?? '') - Date.parse(b.openAt ?? b.closeAt ?? ''));
 
-  const assignmentTargets = allTargets.filter((target) => target.kind === 'assignment');
-  const [recommended, assignmentHistories] = await Promise.all([
-    dependencies.recommended({ userId: actor.userId, branchId, locale, now }),
-    Promise.all(assignmentTargets.map((target) => dependencies.listSubmissions(actor, target.courseId, target.itemId))),
-  ]);
-
+  const assignmentTargets = allTargets.filter(target => target.kind !== 'exam');
+  const recommended = courses ? null : await dependencies.recommended({ userId: actor.userId, branchId, locale, now });
+  const activity = recordsOf(activityResult.data);
+  const actionItems = targets.map((target): ActionItem => {
+    const saved = activity.find(row => row.course_version_id === target.versionId && row.item_id === target.itemId);
+    return {
+      courseId: target.courseId, courseTitle: target.courseTitle, versionId: target.versionId,
+      itemId: target.itemId, title: target.itemTitle, kind: target.kind, required: target.required,
+      completed: complete(target), lastActivity: typeof saved?.updated_at === 'string' ? saved.updated_at : undefined,
+    };
+  });
   return {
+    actionItems,
     rewards,
     continueLearning: activeExamResume ?? (recentTarget ? strip(recentTarget) : nextRequiredTarget ? strip(nextRequiredTarget) : null),
     nextRequired: nextRequiredTarget ? strip(nextRequiredTarget) : null,
     upcomingExam: examWindows[0] ?? null,
-    feedback: releasedFeedback(assignmentTargets, assignmentHistories, locale),
+    feedback: releasedFeedback(assignmentTargets, assignments, locale),
     recommendedOpportunity: recommended ?? null,
   };
 }
@@ -399,4 +424,33 @@ export async function readItemActivitySummary(
       ? 'activities'
       : grading?.lessonCompletionMode === 'view' ? 'view' : null,
   };
+}
+
+export async function recentLessonActivity(actor: Actor, versionId: string) {
+  const database = supabaseService() as unknown as LearnerDatabase;
+  const result = await database.from('activity_state').select('item_id,updated_at')
+    .eq('user_id', actor.userId).eq('course_version_id', versionId)
+    .order('updated_at', { ascending: false }).limit(50);
+  databaseFailure(result.error, 'Recent activity unavailable');
+  const times = new Map<string, string>();
+  for (const row of recordsOf(result.data)) {
+    if (typeof row.item_id === 'string' && typeof row.updated_at === 'string' && !times.has(row.item_id)) {
+      times.set(row.item_id, row.updated_at);
+    }
+  }
+  return times;
+}
+
+export async function recentCertificate(actor: Actor, locale: Locale, now: Date) {
+  const database = supabaseService() as unknown as LearnerDatabase;
+  const records = await listCertificateRecords(database as unknown as Pick<CertificateDatabase, 'from'>, actor.userId);
+  const newest = records.filter(entry => {
+    const age = now.getTime() - Date.parse(entry.issuedAt);
+    return age >= 0 && age <= 7 * 86_400_000;
+  }).sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))[0];
+  if (!newest) return null;
+  const result = await database.from('course_version_outline').select('meta,default_language')
+    .eq('version_id', newest.courseVersionId).eq('course_id', newest.courseId).maybeSingle();
+  const row = recordOf(result.data);
+  return { id: newest.courseId, title: titleOf(recordOf(row?.meta)?.title, locale, row?.default_language === 'en' ? 'en' : 'vi') };
 }

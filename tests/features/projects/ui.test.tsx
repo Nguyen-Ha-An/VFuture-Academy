@@ -86,6 +86,39 @@ afterEach(() => {
 });
 
 describe('project proposal form', () => {
+  it('keeps the idea when confirmation is invalid and returns to the submitted project with the original filters', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse({ id: 'wrong-id' }, 201))
+      .mockResolvedValueOnce(jsonResponse({ id: 'climate-lab' }, 201)));
+    const user = userEvent.setup();
+    render(<Provider><ProjectProposalForm locale="en" skillOptions={[]} courseOptions={[]} filter={{ skill: 'climate' }} /></Provider>);
+    await fillIdea(user);
+    await user.click(screen.getByRole('button', { name: 'Submit proposal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.build.proposal.error);
+    expect(mocks.router.push).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Climate lab');
+    await user.click(screen.getByRole('button', { name: 'Submit proposal' }));
+    expect(mocks.router.push).toHaveBeenCalledWith('/app/projects/climate-lab?skill=climate&submitted=1');
+  });
+
+  it('retains the first cover if a cancelled replacement still completes', async () => {
+    const first = { assetId: 'asset_cover1', url: '/api/v1/media/asset_cover1', name: 'cover.png', size: 3, mime: 'image/png' };
+    let resolveUpload!: (cover: UploadedCover) => void;
+    mocks.upload.mockResolvedValueOnce(first).mockReturnValueOnce(new Promise<UploadedCover>(resolve => { resolveUpload = resolve; }));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'climate-lab' }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderForm();
+    await fillIdea(user);
+    const file = new File(['png'], 'cover.png', { type: 'image/png' });
+    await user.upload(screen.getByLabelText('Upload cover'), file);
+    await user.upload(await screen.findByLabelText('Replace cover'), file);
+    await user.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    await act(async () => resolveUpload({ ...first, assetId: 'asset_cover2' }));
+    expect(screen.getByLabelText('Replace cover')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Submit proposal' }));
+    expect(sentBody(fetchMock).coverAssetId).toBe(first.assetId);
+  });
+
   it('sends only the current language, derives the link from the title and redirects to the submitted project', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'climate-lab', approved: false }, 201));
     vi.stubGlobal('fetch', fetchMock);
@@ -315,7 +348,7 @@ describe('project proposal form', () => {
     expect(sentBody(fetchMock)).toMatchObject({ skills: ['climate-science'], courseIds: ['product-lab'] });
   });
 
-  it('adds https link rows with a hostname default label, removes them and caps them at 20', async () => {
+  it('adds https link rows with a hostname default label and removes them before submit', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'climate-lab' }, 201));
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -352,7 +385,13 @@ describe('project proposal form', () => {
       { label: { en: 'Repository' }, url: 'https://git.example.com/lab' },
     ]);
 
-    for (let count = 2; count < 20; count += 1) await user.click(screen.getByRole('button', { name: 'Add link' }));
+  });
+
+  it('limits the proposal to 20 links before submission', async () => {
+    const user = userEvent.setup();
+    renderForm('en');
+    const add = screen.getByRole('button', { name: 'Add link' });
+    for (let count = 0; count < 20; count += 1) await user.click(add);
     expect(screen.getAllByRole('textbox', { name: /^URL for link/ })).toHaveLength(20);
     expect(screen.getByRole('button', { name: 'Add link' })).toBeDisabled();
     expect(screen.getByText('You can add up to 20 links.')).toBeVisible();
@@ -471,6 +510,22 @@ describe('project form helpers', () => {
 });
 
 describe('project showcase forms', () => {
+  it('keeps interest on a malformed acknowledgement, suppresses duplicate requests and retries removal', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({})).mockResolvedValueOnce(jsonResponse({ interested: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<Provider><ProjectInterestButton projectId="climate-lab" initialInterested /></Provider>);
+    const button = screen.getByRole('button', { name: 'Interested' });
+    await act(async () => { button.click(); button.click(); });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent(en.build.interest.error);
+    await user.click(screen.getByRole('button', { name: en.opportunities.action.retry }));
+    expect(screen.getByRole('status')).toHaveTextContent(en.opportunities.action.removed);
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(fetchMock.mock.calls[1][1].body).toEqual(JSON.stringify({ interested: false }));
+  });
+
   it('announces and sends the explicit desired interest state', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ interested: true }));
     vi.stubGlobal('fetch', fetchMock);

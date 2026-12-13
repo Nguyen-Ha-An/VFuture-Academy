@@ -6,7 +6,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/server', () => ({ supabaseService: mocks.supabaseService }));
 
 import type { Actor } from '@/lib/permissions';
-import { getCourse, listCatalog } from '@/features/catalog/service';
+import { completedPrerequisiteIds, getCourse, listCatalog, listMyCourses } from '@/features/catalog/service';
 import { successful, SupabaseStub } from './test-kit';
 
 const actor: Actor = { userId: 'learner-1', roles: [] };
@@ -43,6 +43,77 @@ const outlineRow = (overrides: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => mocks.supabaseService.mockReset());
+
+describe('My courses enrollment projection', () => {
+  const owned = { ...actor, authorization: { source: 'database', accountStatus: 'active', assignments: [],
+    memberships: [{ branchId: 'suspended-school', status: 'suspended' }] } } satisfies Actor;
+  function catalogDatabase() {
+    const db = new SupabaseStub({
+      enrollments: [successful([
+        { course_id: 'archived', course_version_id: 'historic', status: 'completed' },
+        { course_id: 'ai-foundations', course_version_id: 'version-1', status: 'active' },
+        { course_id: 'other', course_version_id: 'v3', status: 'active', branch_scope_known: true, branch_id: 'suspended-school' },
+        { course_id: 'draft', course_version_id: 'draft-1', status: 'active' },
+        { course_id: 'mismatch', course_version_id: 'wrong-course', status: 'active' },
+        { course_id: 'dropped', course_version_id: 'dropped-1', status: 'dropped' },
+      ])],
+      courses: [successful([
+        { id: 'archived', status: 'archived', slug: 'history' },
+        { id: 'ai-foundations', status: 'published', current_version_id: 'version-2' },
+        { id: 'other', status: 'published' }, { id: 'draft', status: 'draft' },
+        { id: 'mismatch', status: 'published' },
+      ])],
+      course_version_outline: [successful([
+        outlineRow({ version_id: 'historic', course_id: 'archived', languages: ['vi'],
+          access: { scope: 'branches', branchIds: ['historical-school'] }, meta: { title: { vi: 'Lịch sử' } } }),
+        outlineRow(), outlineRow({ version_id: 'version-2', meta: { title: 'Wrong version' } }),
+        outlineRow({ version_id: 'draft-1', course_id: 'draft' }),
+        outlineRow({ version_id: 'v3', course_id: 'other' }),
+        outlineRow({ version_id: 'wrong-course' }),
+      ])],
+    });
+    mocks.supabaseService.mockReturnValue(db);
+    return db;
+  }
+
+  it('uses the authorized pin for title, outline and enrollment, even after archival or republication', async () => {
+    const db = catalogDatabase();
+    const courses = await listMyCourses(owned, 'en');
+    expect(courses).toMatchObject([
+      { id: 'archived', title: 'Lịch sử', slug: 'history', versionId: 'historic', enrollment: { status: 'completed' } },
+      { id: 'ai-foundations', title: 'AI Foundations', versionId: 'version-1', enrollment: { status: 'active' }, outline: outlineRow().outline },
+    ]);
+    expect(db.queriesFor('enrollments')[0].operations).toContainEqual(['eq', 'user_id', actor.userId]);
+    expect(db.queriesFor('course_version_outline')).toHaveLength(1);
+    expect(db.queriesFor('course_version_outline')[0].operations).toContainEqual(
+      ['in', 'version_id', ['historic', 'version-1', 'draft-1', 'wrong-course']]);
+    expect(db.queriesFor('profiles')).toHaveLength(0);
+  });
+
+  it('filters pinned metadata with the same language and difficulty rules as discovery', async () => {
+    catalogDatabase();
+    expect(await listMyCourses(owned, 'vi', { language: 'en', difficulty: 'beginner' }))
+      .toMatchObject([{ id: 'ai-foundations', title: 'AI can ban' }]);
+  });
+
+  it('checks archived prerequisites against the same completion records as enrollment', async () => {
+    const db = new SupabaseStub({ course_completions: [successful([{ course_id: 'archived' }])] });
+    mocks.supabaseService.mockReturnValue(db);
+    expect(await completedPrerequisiteIds(owned, ['archived', 'new', 'archived'])).toEqual(new Set(['archived']));
+    expect(db.queriesFor('course_completions')[0].operations).toEqual([
+      ['select', 'course_id'], ['eq', 'user_id', owned.userId], ['in', 'course_id', ['archived', 'new']],
+    ]);
+  });
+
+  it('distinguishes a failed enrollment read from an empty library', async () => {
+    mocks.supabaseService.mockReturnValue(new SupabaseStub({ enrollments: [{ error: new Error('unavailable'), data: null }] }));
+    await expect(listMyCourses(owned, 'en')).rejects.toMatchObject({ code: 'LEARNING_DATABASE_ERROR' });
+    const empty = new SupabaseStub({ enrollments: [successful([])] });
+    mocks.supabaseService.mockReturnValue(empty);
+    expect(await listMyCourses(owned, 'vi')).toEqual([]);
+    expect(empty.queriesFor('courses')).toHaveLength(0);
+  });
+});
 
 describe('learner catalog service', () => {
   it('blocks a suspended pin and a current outline restricted to the same school',async()=>{

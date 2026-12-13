@@ -60,5 +60,5 @@ export default async function PublicProfilePage({ params }: PageProps) {
   if (rateLimited || !profile) notFound();
   if (handle !== profile.handle) redirect(`/u/${encodeURIComponent(profile.handle)}`);
 
-  return <main id="main-content"><PublicProfileView profile={profile} locale={locale} /></main>;
+  return <main id="main-content" className="student-share sm:px-6 sm:py-8"><PublicProfileView profile={profile} locale={locale} /></main>;
 }

@@ -197,7 +197,7 @@ describe('project pages', () => {
     expect(within(screen.getByRole('combobox', { name: 'Course' })).getByRole('option', { name: 'AI Foundations' })).toBeDefined();
     expect(screen.getByRole('link', { name: 'Open Climate lab' })).toHaveAttribute('href', '/app/projects/climate-lab?status=active&skill=data-literacy&course=ai-foundations');
     expect(screen.queryByRole('link', { name: 'Open Robot lab' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Propose a project' })).toHaveAttribute('href', '/app/projects/new');
+    expect(screen.getByRole('link', { name: 'Propose a project' })).toHaveAttribute('href', '/app/projects/new?status=active&skill=data-literacy&course=ai-foundations');
     // The proposal form lives on its own route now.
     expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
     const form = screen.getByRole('form', { name: 'Filter projects' });
@@ -356,7 +356,7 @@ describe('project pages', () => {
       { id: 'ai-foundations', title: 'AI Foundations', skills: [{ id: 'data-literacy', name: 'Data literacy' }] },
     ]);
 
-    render(<Provider>{await NewProjectPage()}</Provider>);
+    render(<Provider>{await NewProjectPage({})}</Provider>);
 
     expect(mocks.listCatalog).toHaveBeenCalledWith({ userId: USER_ID, roles: [] }, 'en');
     expect(mocks.listProjects).not.toHaveBeenCalled();
@@ -378,7 +378,25 @@ describe('project pages', () => {
     expect(courseOptions.getByRole('option', { name: 'AI Foundations' })).toBeInTheDocument();
   });
 
+  it('retains only validated filters in the new proposal breadcrumb and cancel link', async () => {
+    render(<Provider>{await NewProjectPage({ searchParams: Promise.resolve({
+      skill: 'data-literacy', status: 'not-a-status', next: 'https://example.com', course: 'ai-foundations',
+    }) })}</Provider>);
+    for (const name of ['Projects', 'Cancel']) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/app/projects?skill=data-literacy&course=ai-foundations');
+    }
+  });
+
+  it('does not report submission success for a shared link to another owner’s project', async () => {
+    mocks.getProject.mockResolvedValueOnce({ ...detail, ownerId: 'another-owner', approved: false });
+    render(<Provider>{await BuildDetailPage({
+      params: Promise.resolve({ id: 'climate-lab' }), searchParams: Promise.resolve({ submitted: '1' }),
+    })}</Provider>);
+    expect(screen.queryByText('Proposal submitted for review.')).toBeNull();
+  });
+
   it('confirms a submitted proposal on the detail and strips the query', async () => {
+    mocks.getProject.mockResolvedValueOnce({ ...detail, approved: false });
     render(<Provider>{await BuildDetailPage({
       params: Promise.resolve({ id: 'climate-lab' }),
       searchParams: Promise.resolve({ submitted: '1', status: 'active' }),

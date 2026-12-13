@@ -15,7 +15,9 @@ import { EmptyBench, LevelScale, Meta, StateTag } from '@/features/workspace-ui/
 import { SectionBoundary } from '@/features/workspace-ui/ui/SectionBoundary';
 import { routes } from '@/lib/routes';
 import { CalibrationCertificate, type CalibrationCertificateData } from './CalibrationCertificate';
-import { ProfileHandle } from './ProfileHandle';
+import './student-profile.css';
+import { ProfileReadFailure } from './ProfileReadFailure';
+import { ProfileHandle, ProfilePublicLink } from './ProfileHandle';
 
 /** Mirrors SKILL_LEVELS in skills/service (server-only), lowest first. */
 const SKILL_LEVELS = ['exposed', 'applied', 'demonstrated'] as const;
@@ -23,7 +25,7 @@ const SKILL_LEVELS = ['exposed', 'applied', 'demonstrated'] as const;
 export type ProfileBenchViewProps = {
   locale: Locale;
   profile: { displayName: string; handle: string | null; locale: Locale; avatarUrl: string | null };
-  branch: string | null;
+  branch: string | null | undefined;
   settings: ProfileSettingsValue;
   skills: PassportSkill[];
   completedCourses: OwnerCompletedCourse[];
@@ -51,6 +53,8 @@ export function ProfileBenchView(props: ProfileBenchViewProps) {
   const t = useTranslations('bench.profile');
   const legacy = useTranslations('learner.profile');
   const publicT = useTranslations('profile.public');
+  const common = useTranslations('common');
+  const focus = useTranslations('learner.focus');
   const name = profile.displayName || legacy('title');
   const handle = settings.handle ?? profile.handle;
 
@@ -58,12 +62,17 @@ export function ProfileBenchView(props: ProfileBenchViewProps) {
     <section aria-labelledby="profile-title" className="canvas-panel p-4 sm:p-6">
       <PageHeader className="vf-anchor-in" kicker={t('kicker')} title={name} titleId="profile-title" meta={[
         <ProfileHandle key="handle" handle={handle} />,
-        props.branch ? t('branch', { branch: props.branch }) : t('independent'),
-        settings.profilePublic && handle
-          ? <Link key="public" href={routes.public.profile(handle)}>{t('publicProfile')} <span aria-hidden="true">→</span></Link>
-          : t('publicOff'),
+        props.branch === undefined ? <ProfileReadFailure key="branch" label={publicT('branch')} />
+          : props.branch ? t('branch', { branch: props.branch }) : t('independent'),
+        <ProfilePublicLink key="public" handle={handle} profilePublic={settings.profilePublic} />,
       ]} />
       <div className="vf-profile-identity"><LearnerProfileSettings displayName={profile.displayName} locale={profile.locale} initialAvatarUrl={profile.avatarUrl} /></div>
+      <nav className="vf-profile-jumps" aria-label={legacy('title')}>
+        <Link href="#certificates-heading">{locale === 'vi' ? 'Chứng chỉ của tôi' : 'My certificates'}</Link>
+        <Link href="#xp-heading">XP</Link>
+        <Link href={routes.learner.leaderboard()}>{focus('leaderboard')}</Link>
+        <Link href="#profile-settings-heading">{common('accountSettings')}</Link>
+      </nav>
     </section>
 
     <SectionBoundary label={t('skills.label')}><SkillsBlock skills={props.skills} locale={locale} /></SectionBoundary>

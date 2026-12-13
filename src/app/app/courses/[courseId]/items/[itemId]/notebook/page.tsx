@@ -11,13 +11,15 @@ import { pad2 } from "@/features/workspace-ui/learner/activity/status";
 import { ApiError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { routes } from "@/lib/routes";
+import { courseOrigin } from "@/features/learner/navigation";
+import type { CatalogSearchParams } from "@/features/learner/catalog-filters";
 
 export default async function NotebookPage({
   params,
   searchParams,
 }: {
   params: Promise<{ courseId: string; itemId: string }>;
-  searchParams: Promise<{ blockId?: string }>;
+  searchParams: Promise<CatalogSearchParams>;
 }) {
   const [user, ids, query, localeValue, item, notebook, enums, activity] = await Promise.all([
     requireUser(),
@@ -29,6 +31,7 @@ export default async function NotebookPage({
     getTranslations("learner.enums"),
     getTranslations("bench.learner.activity"),
   ]);
+  const origin = courseOrigin(query);
   const parsed = NotebookLocatorSchema.safeParse({
     ...ids,
     blockId: query.blockId ?? null,
@@ -43,7 +46,7 @@ export default async function NotebookPage({
     if (error instanceof ApiError && error.status === 404) notFound();
     throw error;
   }
-  if (!course.enrollment) redirect(routes.learner.course(ids.courseId));
+  if (!course.enrollment) redirect(routes.learner.course(ids.courseId, origin));
   const items = course.outline.modules.flatMap((module) => module.items);
   const index = items.findIndex((outlineItem) => outlineItem.id === ids.itemId);
   if (index < 0) notFound();
@@ -51,16 +54,16 @@ export default async function NotebookPage({
   const moduleIndex = course.outline.modules.findIndex((module) => module.items.some((outlineItem) => outlineItem.id === ids.itemId));
   const courseModule = course.outline.modules[moduleIndex];
   const progress = { completed: course.progress.completedItems, total: course.progress.totalItems };
-  const itemHref = routes.learner.courseItem(ids.courseId, ids.itemId);
+  const itemHref = routes.learner.courseItem(ids.courseId, ids.itemId, origin) + (parsed.data.blockId ? `#${encodeURIComponent(parsed.data.blockId)}` : "");
   const kind = enums(`kind.${current.type === "exam" || current.type === "assignment" ? current.type : "lesson"}`);
   return (
     <ActivityFrame
       kind="notebook"
       width="frame"
-      course={{ title: course.meta.title || item("back"), href: routes.learner.course(ids.courseId) }}
+      course={{ title: course.meta.title || item("back"), href: routes.learner.course(ids.courseId, origin) }}
       progress={progress}
       position={{ current: index + 1, total: items.length }}
-      outline={<FocusOutline courseId={ids.courseId} itemId={ids.itemId} modules={course.outline.modules} courseTitle={course.meta.title} progress={progress} />}
+      outline={<FocusOutline origin={origin} courseId={ids.courseId} itemId={ids.itemId} modules={course.outline.modules} courseTitle={course.meta.title} progress={progress} />}
       head={{
         kicker: <><span>{kind}</span><span aria-hidden="true"> · </span><span>{activity("notebook")}</span>{courseModule?.title ? <><span aria-hidden="true"> · </span><span>{courseModule.title}</span></> : null}</>,
         title: current.title,

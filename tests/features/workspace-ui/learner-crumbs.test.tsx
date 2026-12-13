@@ -35,7 +35,7 @@ vi.mock('next-intl/server', () => ({
 vi.mock('@/lib/auth', () => ({ requireUser: vi.fn(async () => ({ id: '00000000-0000-4000-8000-000000000001' })) }));
 vi.mock('@/lib/supabase/server', () => ({ supabaseService: vi.fn(() => ({})), supabaseUser: vi.fn() }));
 vi.mock('@/features/ecosystem/context', () => ({ learnerContext: vi.fn(async () => ({ userId: 'learner-1', branchId: null, locale: 'en' })) }));
-vi.mock('@/features/catalog/service', () => ({ listCatalog: mocks.listCatalog, getCourse: mocks.getCourse }));
+vi.mock('@/features/catalog/service', () => ({ listCatalog: mocks.listCatalog, listMyCourses: mocks.listCatalog, getCourse: mocks.getCourse }));
 vi.mock('@/features/resources/service', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/resources/service')>(),
   createResourceService: vi.fn(() => mocks.resources),

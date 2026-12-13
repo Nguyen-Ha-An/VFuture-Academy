@@ -785,7 +785,7 @@ function ExamPlayerContent({ exam: initialExam, attempt: initialAttempt, client,
                 </div>
               </div>
             ) : null}
-            <p className={`min-w-0 text-right text-xs ${saveStatus === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`} role="status" aria-live="polite">
+            <p data-save-state={saveStatus} className={`min-w-0 text-right text-sm ${saveStatus === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`} role="status" aria-live="polite">
               {t(saveStatus === 'saved'
                 ? 'saveSaved'
                 : saveStatus === 'saving'

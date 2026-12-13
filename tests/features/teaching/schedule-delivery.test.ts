@@ -51,7 +51,7 @@ describe('Teaching deadlines in learner coursework', () => {
     // Replay the actual write payload into the learner queries for both months.
     const repeat = (data: unknown) => Array.from({ length: 3 }, () => successful(data));
     const read = new SupabaseStub({
-      enrollments: repeat([enrollment]), course_version_outline: repeat(outline), course_version_items: repeat(items),
+      enrollments: repeat([enrollment]), course_version_outline: repeat([outline]), course_version_items: repeat(items.map(item => ({ version_id: version, ...item }))),
       assignment_schedules: repeat([row]),
     });
     const service = createCourseworkReadService(read);

@@ -11,4 +11,11 @@ export async function listCatalog(actor?: unknown, locale?: unknown, filters: Ca
     .filter(row => (!filters.level || row.level === filters.level) && (!filters.pathway || row.pathway === filters.pathway)
       && (!filters.difficulty || row.difficulty === filters.difficulty) && (!filters.language || row.languages.includes(filters.language)));
 }
+export async function completedPrerequisiteIds(actor: unknown, ids: string[]) {
+  return new Set((await listCatalog(actor)).filter(course => course.enrollment?.status === 'completed' && ids.includes(course.id)).map(course => course.id));
+}
+export async function listMyCourses(actor?: unknown, locale?: unknown, filters: CatalogFilters = {}) {
+  const courses = (await listCatalog(actor, locale, filters)).filter(course => course.enrollment);
+  return Promise.all(courses.map(async course => ({ ...course, outline: (await getCourse(actor, course.id)).outline })));
+}
 export async function getCourse(actor: unknown, id: string) { if (fixtureScenario() !== 'baseline') return scenarioCourse(actor, id); return { id, meta: { title: 'AI foundations for a changing world', summary: 'A localized course overview fixture.', pathway: 'ai-emerging-technology', learningOutcomes: ['Explain a system.'] }, outline: { modules: [{ id: 'module-1', title: 'Start here', items }] }, skills: [], enrollment: { id: 'fixture-enrollment', status: 'active' as const, enrolledAt: null, completedAt: null }, progress: { completedItems: 1, totalItems: 2, items: {} }, completion: { requirements: [], complete: false, certificate: false, completedAt: null } }; }

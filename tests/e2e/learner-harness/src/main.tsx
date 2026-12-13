@@ -22,7 +22,7 @@ import '@/app/fonts.css';
 async function content(path: string, search: string) {
   if (path === '/app/courses') return Catalog({ searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(search))) });
   const parts = path.split('/');
-  if (parts[2] === 'courses' && parts[4] === 'items') return Item({ params: Promise.resolve({ courseId: parts[3], itemId: parts[5] }) });
+  if (parts[2] === 'courses' && parts[4] === 'items') return Item({ params: Promise.resolve({ courseId: parts[3], itemId: parts[5] }), searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(search))) });
   if (parts[2] === 'courses' && parts[3]) return Course({ params: Promise.resolve({ courseId: parts[3] }), searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(search))) });
   if (path === '/app/calendar') return Calendar({ searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(search))) });
   if (path === '/app/results') return Results();

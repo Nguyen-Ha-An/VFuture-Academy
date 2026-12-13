@@ -5,9 +5,9 @@ import type { ReactNode } from 'react';
 import { routes } from '@/lib/routes';
 import { canvasCopy } from './canvas-copy';
 
-export const COURSE_TABS = ['overview', 'modules', 'assignments', 'grades', 'announcements', 'calendar'] as const;
-export type CourseTab = typeof COURSE_TABS[number];
-export function courseTab(value: unknown): CourseTab { return COURSE_TABS.includes(value as CourseTab) ? value as CourseTab : 'overview'; }
+import { COURSE_TABS, type CourseTab } from '@/features/learner/navigation';
+export { COURSE_TABS, courseTab, type CourseTab } from '@/features/learner/navigation';
+
 export function CanvasCourseWorkspace({ id, title, code, locale, tab, listContext = {}, header, action, overview, modules, assignments, grades, announcements, calendar }: { id: string; title: string; code?: string; locale: string; tab: CourseTab; listContext?: Record<string, string | undefined>; header?: ReactNode; action?: ReactNode; overview: ReactNode; modules: ReactNode; assignments: ReactNode; grades: ReactNode; announcements: ReactNode; calendar: ReactNode }) {
   const copy = canvasCopy(locale);
   const panels = { overview, modules, assignments, grades, announcements, calendar };

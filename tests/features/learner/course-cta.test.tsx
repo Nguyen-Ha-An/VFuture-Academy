@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe('course CTA after enrolling', () => {
   it('moves focus to the new Continue CTA and announces "Enrolled" once the page refreshes', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(201, { data: {} })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(201, { data: { courseId: 'course-1', status: 'active' } })));
     const user = userEvent.setup();
     const view = render(withIntl(<CourseCta courseId="course-1" enrolled={false} cta={null} />));
 
@@ -57,7 +57,7 @@ describe('course CTA after enrolling', () => {
   });
 
   it('focuses the page h1 when the enrolled course has no items (no Continue link)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(201, { data: {} })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(201, { data: { courseId: 'course-1', status: 'active' } })));
     const user = userEvent.setup();
     const page = (enrolled: boolean) => withIntl(<article><h1 tabIndex={-1}>Empty course</h1><CourseCta courseId="course-1" enrolled={enrolled} cta={null} /></article>);
     const view = render(page(false));
@@ -94,6 +94,25 @@ describe('course CTA after enrolling', () => {
 });
 
 describe('enrol button', () => {
+  it('offers a safe sign-in continuation when the session expired before enrollment', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(401, { error: { code: 'UNAUTHENTICATED' } })));
+    const user = userEvent.setup();
+    render(withIntl(<EnrollButton courseId="course-1" />));
+    await user.click(screen.getByRole('button', { name: 'Enroll' }));
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2Fapp%2Fcourses%2Fcourse-1');
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { courseId: 'course-1', status: 'dropped' }, { courseId: 'other', status: 'active' }])('requires confirmation of the requested enrollment before refreshing, got %j', async data => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(200, { data })));
+    const user = userEvent.setup();
+    render(withIntl(<EnrollButton courseId="course-1" />));
+    await user.click(screen.getByRole('button', { name: 'Enroll' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enrollment could not be completed.');
+    expect(screen.getByRole('button', { name: 'Enroll' })).toBeEnabled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
   it('is one full-width vf-btn and links the missing prerequisites on PREREQ_MISSING', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(409, {
       error: { code: 'PREREQ_MISSING', issues: [{ path: ['prerequisites', 'ai-101'] }, { path: ['prerequisites', 'data-201'] }] },

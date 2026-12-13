@@ -32,6 +32,7 @@ export function OpportunityAction({
   eligible?: boolean;
 }) {
   const t = useTranslations('opportunities.action');
+  const interest = useTranslations('build.interest');
   const [interested, setInterested] = useState(initiallyInterested);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
@@ -84,8 +85,8 @@ export function OpportunityAction({
 
   return (
     <div>
-      <CanvasButton type="button" variant={interested ? 'secondary' : 'default'} onClick={() => void updateInterest(!interested)} disabled={pending} aria-pressed={interested}>
-        {interested ? t('remove') : t('interested')}
+      <CanvasButton type="button" variant={interested ? 'secondary' : 'default'} onClick={() => void updateInterest(!interested)} disabled={pending} aria-busy={pending} aria-pressed={interested}>
+        {pending ? interest('saving') : interested ? t('remove') : t('interested')}
       </CanvasButton>
       {failedDesired === null
         ? <p role="status" aria-live="polite">{status}</p>

@@ -60,6 +60,12 @@ describe('leaderboardRows', () => {
     expect(shape(leaderboardRows(board(3), { handle: null, profilePublic: false }).rows)).toEqual(['1', '2', '3', 'you:private']);
   });
 
+  it('reports the server rank for tied learners', () => {
+    const tied = board(3);
+    tied[1].rank = 1;
+    expect(leaderboardRows(tied, viewerAt(2)).viewerRank).toBe(1);
+  });
+
   it('orders by rank even when the loader returns rows out of order', () => {
     expect(shape(leaderboardRows([...board(3)].reverse(), viewerAt(1)).rows)).toEqual(['1*', '2', '3']);
   });

@@ -12,12 +12,12 @@ import { requireUser } from '@/lib/auth';
 
 type Rewards = Awaited<ReturnType<typeof readLearnerRewards>>;
 
-/** A failed lookup just hides the branch. */
-async function learnerBranch(userId: string): Promise<string | null> {
+/** Null means independent. Undefined signals a retryable school lookup failure. */
+async function learnerBranch(userId: string): Promise<string | null | undefined> {
   try {
     return await branchIdForUser(userId);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -42,12 +42,13 @@ async function benchCertificates(rewards: Rewards): Promise<CalibrationCertifica
 export default async function LearnerProfilePage() {
   const [user, localeValue] = await Promise.all([requireUser(), getLocale()]);
   const locale: Locale = localeValue === 'en' ? 'en' : 'vi';
-  const [rewards, evidence, settings] = await Promise.all([
+  const [rewards, evidence, settings, branch] = await Promise.all([
     readLearnerRewards({ userId: user.id, roles: [] }, locale),
     getOwnerProfileEvidence(user.id),
     getProfileSettings(user.id),
+    learnerBranch(user.id),
   ]);
-  const [branch, certificates] = await Promise.all([learnerBranch(user.id), benchCertificates(rewards)]);
+  const certificates = await benchCertificates(rewards);
   return (
     <ProfileBenchView
       locale={locale}

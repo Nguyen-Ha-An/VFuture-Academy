@@ -45,7 +45,7 @@ export function CalibrationCertificate({ certificate }: { certificate: Calibrati
         <div><dt>{t('issuedBy')}</dt><dd>{certificate.branch ? `${t('issuer')} · ${certificate.branch}` : t('issuer')}</dd></div>
         <div><dt>{t('issued')}</dt><dd className="vf-mono"><time dateTime={certificate.issuedAt}>{ictDate(new Date(certificate.issuedAt))}</time></dd></div>
         {certificate.result ? <div><dt>{t('result')}</dt><dd><span className="vf-mono">{certificate.result.score}/100</span> · ≥ {certificate.result.threshold}</dd></div> : null}
-        <div className="vf-cert-verify"><dt>{t('verifyUrl')}</dt><dd className="vf-mono">{displayUrl(certificate.verifyUrl)}</dd></div>
+        <div className="vf-cert-verify"><dt>{t('verifyUrl')}</dt><dd className="vf-mono"><Link href={certificate.verifyPath}>{displayUrl(certificate.verifyUrl)}</Link></dd></div>
       </dl>
       <div className="vf-cert-actions">
         {certificate.pdfAvailable ? <a className="vf-btn vf-btn-primary" href={`/api/v1/me/certificates/${encodeURIComponent(certificate.id)}/download`}>{legacy('viewPdf')}</a> : null}

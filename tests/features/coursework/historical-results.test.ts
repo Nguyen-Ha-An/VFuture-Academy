@@ -14,13 +14,13 @@ function database(options: { dropped?: boolean; suspended?: boolean; unknown?: b
     enrollments: [successful([{ course_id: 'course-owned', course_version_id: 'version-upgraded', status: options.dropped ? 'dropped' : 'active',
       branch_id: 'present-school', branch_scope_known: true }])],
     course_versions: [successful([{ id: 'version-original', course_id: 'course-owned' }])],
-    course_version_outline: [successful({ version_id: 'version-original', course_id: 'course-owned', default_language: 'en',
+    course_version_outline: [successful([{ version_id: 'version-original', course_id: 'course-owned', default_language: 'en',
       meta: { title: 'Original course title' }, outline: { modules: [{ items: [
         { id: 'old-lesson', type: 'lesson', title: 'Original lesson' }, { id: 'old-exam', type: 'exam', title: 'Original exam' },
-      ] }] } })],
+      ] }] } }])],
     course_version_items: [successful([
-      { item_id: 'old-lesson', kind: 'lesson', grading: { assignments: { 'old-block': {} } } },
-      { item_id: 'old-exam', kind: 'exam', grading: { exam: {} } },
+      { version_id: 'version-original', item_id: 'old-lesson', kind: 'lesson', grading: { assignments: { 'old-block': {} } } },
+      { version_id: 'version-original', item_id: 'old-exam', kind: 'exam', grading: { exam: {} } },
     ])],
     assignment_submissions: [successful([{ ...base, id: 'old-submission', item_id: 'old-lesson', block_id: 'old-block',
       grades: { released: true, decision: 'approved', total_points: 7, max_points: 10, passed: true, graded_at: '2026-10-01T00:00:00Z' } }])],

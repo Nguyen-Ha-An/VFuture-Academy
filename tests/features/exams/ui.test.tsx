@@ -162,6 +162,7 @@ describe('ExamIntro', () => {
     );
 
     expect(screen.getByText(status)).toBeInTheDocument();
+    expect(screen.getByText(/17:00.*18:00.*ICT/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Start exam' })).toHaveProperty('disabled', disabled);
   });
 

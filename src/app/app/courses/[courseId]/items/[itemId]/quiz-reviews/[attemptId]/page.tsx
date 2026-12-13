@@ -8,9 +8,10 @@ import { recordsOf } from '@/features/learning/shared';
 import { getQuizHistoricalReview } from '@/features/quizzes/history';
 import { ApiError } from '@/lib/api';
 import { requireUser } from '@/lib/auth';
-import { routes } from '@/lib/routes';
+import { reviewReturn } from '@/features/learner/navigation';
+import type { CatalogSearchParams } from '@/features/learner/catalog-filters';
 
-export default async function HistoricalQuizPage({ params }: { params: Promise<{ courseId: string; itemId: string; attemptId: string }> }) {
+export default async function HistoricalQuizPage({ params, searchParams }: { searchParams?: Promise<CatalogSearchParams>; params: Promise<{ courseId: string; itemId: string; attemptId: string }> }) {
   const [raw, user, language] = await Promise.all([params, requireUser(), getLocale()]);
   const locator = z.object({ courseId: IdSchema, itemId: IdSchema, attemptId: z.uuid() }).safeParse(raw);
   if (!locator.success) notFound();
@@ -19,8 +20,9 @@ export default async function HistoricalQuizPage({ params }: { params: Promise<{
   try { result = await getQuizHistoricalReview({ userId: user.id, roles: [] }, locator.data, locale); }
   catch (error) { if (error instanceof ApiError && error.status === 404) notFound(); throw error; }
   const { attempt } = result;
+  const back = reviewReturn(raw.courseId, await searchParams, locale);
   return <section id={result.blockId} className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
-    <Link className="underline" href={routes.learner.results()}>{locale === 'vi' ? 'Quay lại kết quả' : 'Back to results'}</Link>
+    <Link className="underline" href={back.href}>{back.label}</Link>
     <header className="space-y-2"><p>{result.courseTitle}</p><h1 tabIndex={-1} className="text-2xl font-semibold">{historyText(result.quiz.title, locale)}</h1>
       <p>{locale === 'vi' ? `Lần làm ${attempt.attemptNo}` : `Attempt ${attempt.attemptNo}`} · <time dateTime={attempt.submittedAt}>{recordedTime(attempt.submittedAt, locale)} ICT</time></p>
       <p className="text-xl font-semibold">{attempt.points} / {attempt.maxPoints} · {attempt.percent}%</p>

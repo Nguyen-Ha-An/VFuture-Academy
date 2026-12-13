@@ -20,8 +20,21 @@ export async function listCatalog(_actor?: unknown, _locale?: unknown, filters: 
   const rows = [...fixtureCourseIds(scenario).map(id => ({ ...entry(id, 'active'), title: fixtureCourseTitle(id, scenario) })), entry('completed', 'completed'), entry('available', null)];
   return rows.filter(row => (!filters.level || row.level === filters.level) && (!filters.pathway || row.pathway === filters.pathway) && (!filters.difficulty || row.difficulty === filters.difficulty) && (!filters.language || row.languages.includes(filters.language)));
 }
+export async function completedPrerequisiteIds(actor: unknown, ids: string[]) {
+  return new Set((await listCatalog(actor)).filter(course => course.enrollment?.status === 'completed' && ids.includes(course.id)).map(course => course.id));
+}
+export async function listMyCourses(actor?: unknown, locale?: unknown, filters: CatalogFilters = {}) {
+  const courses = (await listCatalog(actor, locale, filters)).filter(course => course.enrollment);
+  return Promise.all(courses.map(async course => ({ ...course, outline: (await getCourse(actor, course.id)).outline })));
+}
 export async function readLearnerHome() {
-  return { continueLearning: null, nextRequired: null, upcomingExam: null, feedback: null, rewards: { profile: { displayName: fixtureLearnerName(), handle: null }, xpTotal: 0, streak: { current: 0 }, certificates: [] } };
+  const courses = await listMyCourses();
+  const actionItems = courses.filter(c => c.enrollment?.status === 'active').flatMap(c =>
+    c.outline.modules.flatMap(module => module.items.map(item => ({
+      courseId: c.id, versionId: c.versionId, courseTitle: c.title, itemId: item.id,
+      title: item.title, kind: item.type, required: item.required, completed: item.status === 'completed',
+    }))));
+  return { actionItems, continueLearning: null, nextRequired: null, upcomingExam: null, feedback: null, rewards: { profile: { displayName: fixtureLearnerName(), handle: null }, xpTotal: 0, streak: { current: 0 }, certificates: [] } };
 }
 export async function getCourse(_actor: unknown, id: string) {
   if (id === ASSIGNMENT_COURSE) {
@@ -94,4 +107,15 @@ export async function listLearningCalendar(_actor: unknown, query: { start: stri
   const events = fixtureTasks(fixtureScenario()).filter(row => row.dueAt && (!query.courseId || row.courseId === query.courseId))
     .map(row => ({ ...row, id: `event-${row.id}`, kind: 'assignment_due', at: row.dueAt! })).filter(event => event.at >= query.start && event.at < query.end);
   return { timeZone: 'Asia/Ho_Chi_Minh', events };
+}
+
+export async function recentCertificate() { return null; }
+export async function recentLessonActivity() { return new Map<string, string>(); }
+
+export async function listActionTasks(actor?: unknown, query: { courseId?: string } = {}) {
+  const tasks = await listCourseTasks(actor, query);
+  return tasks.map(task => ({ ...task,
+    actionable: ['not_started','in_progress','changes_requested'].includes(task.status),
+    startedAt: task.kind === 'exam' && task.status === 'in_progress' ? '2026-11-05T00:01:00Z' : undefined,
+  }));
 }

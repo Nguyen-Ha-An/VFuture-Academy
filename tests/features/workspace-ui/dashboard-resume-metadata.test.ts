@@ -18,8 +18,7 @@ const actor = { userId: 'learner-owner', roles: [] };
 const now = new Date('2026-11-05T12:00:00Z');
 const lesson = { courseId: 'course-owned', courseTitle: 'Owned course', itemId: 'lesson-first', itemTitle: 'First lesson', kind: 'lesson' as const };
 const summary: LearnerHomeSummary = {
-  rewards: { profile: { displayName: 'Learner', handle: null, avatarUrl: null, locale: 'en', profilePublic: false }, xpTotal: 0,
-    streak: { current: 0, longest: 0, lastActiveDate: null }, certificates: [] },
+  rewards: { profile: { displayName: 'Learner', handle: null }, certificates: [] },
   continueLearning: lesson, nextRequired: lesson, upcomingExam: null, feedback: null, recommendedOpportunity: null,
 };
 const catalog = [{ id: 'course-owned', title: 'Owned course', level: 'foundation', enrollment: { status: 'active' } }];

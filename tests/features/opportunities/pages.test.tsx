@@ -74,6 +74,8 @@ describe('learner opportunity detail', () => {
     expect(screen.getByText('eligibilityKeys.minAge')).toBeInTheDocument();
     expect(screen.getByText('16')).toBeInTheDocument();
     expect(screen.getByText('ineligible')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'requiredCourses (0/1)' })).toHaveAttribute('href', '#opportunity-required');
+    expect(screen.getByRole('heading', { name: 'requiredCourses' })).toHaveAttribute('id', 'opportunity-required');
     expect(screen.getByRole('link', { name: 'Required course' })).toHaveAttribute('href', '/app/courses/required-course');
     expect(screen.getByTestId('opportunity-action')).toHaveTextContent('open:false');
   });

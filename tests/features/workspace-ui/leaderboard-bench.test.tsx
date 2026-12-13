@@ -88,6 +88,15 @@ describe('bench leaderboard loader', () => {
     expect(container.querySelector('tr[aria-current="true"]')).toHaveTextContent('#3');
   });
 
+  it('keeps rankings available when viewer settings fail without claiming a private profile', async () => {
+    mocks.weeklyLeaderboard.mockResolvedValue(entries.slice(0, 5));
+    mocks.getProfileSettings.mockRejectedValueOnce(new Error('settings read failed'));
+    const { container } = wrap(await LeaderboardBoard({ scope: 'global', userId: 'user-1' }));
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(screen.queryByText('You · not listed')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+  });
+
   it('falls back to the no-branch state without querying the board', async () => {
     mocks.weeklyLeaderboard.mockClear();
     mocks.leaderboardSchoolForUser.mockResolvedValue({ status: 'unassigned' });

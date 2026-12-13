@@ -71,6 +71,8 @@ export const routes = {
     course: (courseId: string, query?: RouteQuery) => withQuery(`/app/courses/${segment(courseId)}`, query),
     courseItem: (courseId: string, itemId: string, query?: RouteQuery) =>
       withQuery(`/app/courses/${segment(courseId)}/items/${segment(itemId)}`, query),
+    notebook: (courseId: string, itemId: string, query?: RouteQuery) =>
+      withQuery(`/app/courses/${segment(courseId)}/items/${segment(itemId)}/notebook`, query),
     examReview: (courseId: string, itemId: string, attemptId: string) =>
       `/app/courses/${segment(courseId)}/items/${segment(itemId)}/exam-reviews/${segment(attemptId)}`,
     assignmentReview: (courseId: string, itemId: string, submissionId: string) =>

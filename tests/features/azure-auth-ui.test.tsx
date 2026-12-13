@@ -15,6 +15,7 @@ describe('inline Azure identity UI',()=>{
     render(<AzureAuthPanel mode="login"/>);
     expect(screen.getByLabelText('email')).toBeInTheDocument();expect(screen.getByLabelText('password')).toBeInTheDocument();
     const form=screen.getByRole('button',{name:'signIn'}).closest('form')!;
+    expect(screen.getByRole('link',{name:'forgotPassword'})).toHaveAttribute('href','/forgot-password?next=%2Fapp%2Fcourses%2Ftest');
     expect(form.method).toBe('post');
     expect(new URL(form.action).pathname).toBe('/api/v1/public/auth/native');
     expect(screen.getByRole('link',{name:'openSignup'})).toHaveAttribute('href',expect.stringContaining('/signup'));
@@ -58,7 +59,8 @@ describe('inline Azure identity UI',()=>{
     render(<AzureAuthPanel mode="recovery"/>);
     fireEvent.change(screen.getByLabelText('email'),{target:{value:'learner@example.com'}});
     fireEvent.click(screen.getByRole('button',{name:'Send verification code'}));
-    await screen.findByText('Password updated');
+    expect(await screen.findByText('Password updated')).toHaveFocus();
+    expect(screen.getByRole('link',{name:'backToLogin'})).toHaveAttribute('href','/login?next=%2Fapp%2Fcourses%2Ftest');
     expect(window.localStorage.getItem('vfuture:auth:changed')).toBeTruthy();
     expect(window.localStorage.getItem('vfuture:auth:signed-out')).toBeNull();
   });

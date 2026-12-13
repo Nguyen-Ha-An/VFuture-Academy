@@ -12,6 +12,8 @@ import { session as readAssignmentSession } from '@/features/submissions/service
 import { ApiError } from '@/lib/api';
 import { requireUser } from '@/lib/auth';
 import { routes } from '@/lib/routes';
+import { courseOrigin } from '@/features/learner/navigation';
+import type { CatalogSearchParams } from '@/features/learner/catalog-filters';
 import { ActivityFrame } from '@/features/workspace-ui/learner/activity/ActivityFrame';
 import { pad2 } from '@/features/workspace-ui/learner/activity/status';
 
@@ -35,7 +37,8 @@ function inlineAssignmentIds(value: unknown): string[] {
   return [...found];
 }
 
-export default async function LearnerItemPage({ params }: { params: Promise<{ courseId: string; itemId: string }> }) {
+export default async function LearnerItemPage({ params, searchParams }: { params: Promise<{ courseId: string; itemId: string }>; searchParams?: Promise<CatalogSearchParams> }) {
+  const origin = courseOrigin(await searchParams);
   const [{ courseId, itemId }, user, localeValue, t, enums, activity] = await Promise.all([
     params,
     requireUser(),
@@ -50,7 +53,7 @@ export default async function LearnerItemPage({ params }: { params: Promise<{ co
   let course: Awaited<ReturnType<typeof getCourse>>;
   try {
     course = await getCourse(actor, courseId, locale);
-    if (!course.enrollment) redirect(routes.learner.course(courseId));
+    if (!course.enrollment) redirect(routes.learner.course(courseId, origin));
     payload = await getItemPayload(actor, courseId, itemId, locale);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
@@ -79,11 +82,12 @@ export default async function LearnerItemPage({ params }: { params: Promise<{ co
   const itemCompletion = record(record(item)?.completion);
   const completionMode = itemSummary.completionMode
     ?? (itemCompletion?.mode === 'activities' ? 'activities' : itemCompletion?.mode === 'view' ? 'view' : null);
-  const courseHref = routes.learner.course(courseId);
+  const courseHref = routes.learner.course(courseId, origin);
   const kindLabel = (kind: unknown) => enums(`kind.${kind === 'exam' || kind === 'assignment' ? kind : 'lesson'}`);
   const progress = { completed: course.progress.completedItems, total: course.progress.totalItems };
   const player = <ItemPlayer key={`${courseId}:${itemId}`}
     courseId={courseId}
+    origin={origin}
     itemId={itemId}
     locale={locale}
     contentLocale={payload.locale}
@@ -95,7 +99,7 @@ export default async function LearnerItemPage({ params }: { params: Promise<{ co
     assignmentSessions={assignmentSessions}
     progress={progress}
     courseHref={courseHref}
-    next={next ? { href: routes.learner.courseItem(courseId, next.id), title: next.title } : undefined}
+    next={next ? { href: routes.learner.courseItem(courseId, next.id, origin), title: next.title } : undefined}
   />;
 
   const moduleIndex = course.outline.modules.findIndex((courseModule) => courseModule.items.some((outlineItem) => outlineItem.id === itemId));
@@ -107,7 +111,7 @@ export default async function LearnerItemPage({ params }: { params: Promise<{ co
       course={{ title: course.meta.title || t('back'), href: courseHref }}
       progress={progress}
       position={{ current: index + 1, total: items.length }}
-      outline={<FocusOutline courseId={courseId} itemId={itemId} modules={course.outline.modules} courseTitle={course.meta.title} progress={progress} />}
+      outline={<FocusOutline origin={origin} courseId={courseId} itemId={itemId} modules={course.outline.modules} courseTitle={course.meta.title} progress={progress} />}
       head={{
         kicker: <><span>{kindLabel(item.kind)}</span>{currentModule?.title ? <><span aria-hidden="true"> · </span><span>{currentModule.title}</span></> : null}</>,
         title: item.title,
@@ -119,8 +123,8 @@ export default async function LearnerItemPage({ params }: { params: Promise<{ co
       }}
       pager={{
         label: activity('pager'),
-        previous: previous ? { href: routes.learner.courseItem(courseId, previous.id), title: previous.title, kicker: activity('prevKicker', { kind: kindLabel(previous.type) }) } : undefined,
-        next: next ? { href: routes.learner.courseItem(courseId, next.id), title: next.title, kicker: activity('nextKicker', { kind: kindLabel(next.type) }) } : undefined,
+        previous: previous ? { href: routes.learner.courseItem(courseId, previous.id, origin), title: previous.title, kicker: activity('prevKicker', { kind: kindLabel(previous.type) }) } : undefined,
+        next: next ? { href: routes.learner.courseItem(courseId, next.id, origin), title: next.title, kicker: activity('nextKicker', { kind: kindLabel(next.type) }) } : undefined,
       }}
     >
       {player}

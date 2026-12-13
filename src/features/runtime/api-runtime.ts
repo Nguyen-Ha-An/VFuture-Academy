@@ -45,6 +45,8 @@ export type ApiRuntimeContext = {
   itemId: string;
   locale: Locale;
   initialState: Record<string, unknown>;
+  origin?: Record<string, string>;
+  onBlockQueued?: (blockId: string) => void;
   assignmentSessions?: Record<string, AssignmentSessionResult>;
   fetchImpl?: typeof fetch;
   onWriteError?: (error: RuntimeError, target: RuntimeWriteTarget) => void;
@@ -291,6 +293,7 @@ export function createApiRuntime(ctx: ApiRuntimeContext): ApiRuntime {
     };
     pendingWrites.set(blockId, pending);
     armPendingWrite(blockId, pending, BLOCK_STATE_DEBOUNCE_MS);
+    try { ctx.onBlockQueued?.(blockId); } catch { /* A presentation failure cannot cancel a queued save. */ }
   };
 
   const flushPendingWrites = async (): Promise<void> => {
@@ -441,12 +444,12 @@ export function createApiRuntime(ctx: ApiRuntimeContext): ApiRuntime {
     resolveMedia: learnerMediaHref,
     hrefFor: (target: NextStepTarget | { kind: 'resource' | 'opportunity'; id: string }) => {
       if ('url' in target) return target.url;
-      if (target.kind === 'lesson' || target.kind === 'exam') return routes.learner.courseItem(ctx.courseId, target.id);
+      if (target.kind === 'lesson' || target.kind === 'exam') return routes.learner.courseItem(ctx.courseId, target.id, ctx.origin);
       if (target.kind === 'course') return routes.learner.course(target.id);
       if (target.kind === 'resource') return routes.learner.resource(target.id);
       return routes.learner.opportunity(target.id);
     },
-    notebookHref: (target) => `${routes.learner.courseItem(ctx.courseId, ctx.itemId)}/notebook${target.blockId ? '?blockId=' + encodeURIComponent(target.blockId) : ''}`,
+    notebookHref: (target) => routes.learner.notebook(ctx.courseId, ctx.itemId, { ...ctx.origin, blockId: target.blockId }),
     markViewed: () => {
       void writeViewed().catch(() => undefined);
     },

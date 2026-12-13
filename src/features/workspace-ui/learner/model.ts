@@ -17,6 +17,8 @@ export type BenchCourseRow = {
 };
 
 export type DashboardResume = {
+  reason?: import('@/features/learner/next-action').LearnerNextAction['reason'];
+  dueAt?: string;
   title: string;
   href: string;
   courseTitle: string;

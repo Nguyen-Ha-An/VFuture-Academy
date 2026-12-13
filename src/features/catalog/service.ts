@@ -23,6 +23,7 @@ import {
   recordsOf,
   type LearnerDatabase,
 } from '@/features/learning/shared';
+import { eligibleEnrollmentPins } from '@/features/learning/enrolled-courses';
 import { assertEnrollmentMembershipAccess, membershipEligibleEnrollments } from '@/features/learning/membership-access';
 
 export type CatalogFilters = {
@@ -35,10 +36,8 @@ export type CatalogFilters = {
 const CATALOG_SELECT = `
   version_id,
   course_id,
-  outline,
   meta,
   access,
-  completion,
   skills,
   languages,
   default_language
@@ -112,6 +111,59 @@ function localizedOutline(value: unknown, locale: Locale, defaultLocale: Locale,
   };
 }
 
+function catalogEntry(id: string, slug: unknown, row: Record<string, unknown>, locale: Locale) {
+  const fallback = localeOf(row);
+  return {
+    id,
+    slug: typeof slug === 'string' ? slug : id,
+    versionId: row.version_id,
+    ...localizedMeta(row.meta, locale, fallback),
+    languages: Array.isArray(row.languages) ? row.languages : [],
+    skills: localizedSkills(row.skills, locale, fallback),
+  };
+}
+
+/** Discovery describes published versions. A student's own list describes their actual enrollment. */
+export async function listMyCourses(actor: Actor, locale: Locale, filters: CatalogFilters = {}) {
+  const database = supabaseService() as unknown as LearnerDatabase;
+  const pins = await eligibleEnrollmentPins(actor, database);
+  if (!pins.length) return [];
+  const [courses, outlines] = await Promise.all([
+    database.from('courses').select('id,slug,status')
+      .in('id', pins.map(pin => pin.course_id)).in('status', ['published', 'archived']),
+    database.from('course_version_outline').select(`${CATALOG_SELECT},outline`)
+      .in('version_id', pins.map(pin => pin.course_version_id)),
+  ]);
+  databaseFailure(courses.error, 'Enrolled courses could not be loaded');
+  databaseFailure(outlines.error, 'Enrolled course details could not be loaded');
+  const byCourse = new Map(recordsOf(courses.data).map(course => [course.id, course]));
+  const byVersion = new Map(recordsOf(outlines.data).map(outline => [outline.version_id, outline]));
+  return pins.flatMap(pin => {
+    const course = byCourse.get(pin.course_id);
+    const row = byVersion.get(pin.course_version_id);
+    if (!course || (course.status !== 'published' && course.status !== 'archived')
+      || !row || row.course_id !== pin.course_id || !filterMatches(row, filters)) return [];
+    return [{
+      ...catalogEntry(pin.course_id, course.slug, row, locale),
+      outline: row.outline,
+      defaultLocale: localeOf(row),
+      enrollment: { status: pin.status, courseVersionId: pin.course_version_id },
+    }];
+  });
+}
+
+// Match the enrollment writer. A recorded completion survives archival and catalog filtering.
+export async function completedPrerequisiteIds(actor: Actor, courseIds: string[]): Promise<Set<string>> {
+  const ids = new Set(courseIds);
+  if (!ids.size) return new Set();
+  const database = supabaseService() as unknown as LearnerDatabase;
+  const result = await database.from('course_completions').select('course_id')
+    .eq('user_id', actor.userId).in('course_id', [...ids]);
+  databaseFailure(result.error, 'Course prerequisites could not be checked');
+  return new Set(recordsOf(result.data).flatMap(row =>
+    typeof row.course_id === 'string' && ids.has(row.course_id) ? [row.course_id] : []));
+}
+
 export async function listCatalog(actor: Actor, locale: Locale, filters: CatalogFilters = {}) {
   const database = supabaseService() as unknown as LearnerDatabase;
   const branchId = await loadAudienceBranchId(database, actor);
@@ -160,15 +212,8 @@ export async function listCatalog(actor: Actor, locale: Locale, filters: Catalog
     if (!branchCanAccess(row.access, branchId) || !filterMatches(row, filters)) return [];
     // Hidden fixtures stay listed for learners already enrolled, so their dashboard keeps them.
     if (isInternalContentId(course.id, internal) && !enrollmentByCourse.has(course.id)) return [];
-    const defaultLocale = localeOf(row);
-    const meta = localizedMeta(row.meta, locale, defaultLocale);
     return [{
-      id: course.id,
-      slug: typeof course.slug === 'string' ? course.slug : course.id,
-      versionId: row.version_id,
-      ...meta,
-      languages: Array.isArray(row.languages) ? row.languages : [],
-      skills: localizedSkills(row.skills, locale, defaultLocale),
+      ...catalogEntry(course.id, course.slug, row, locale),
       enrollment: enrollmentByCourse.get(course.id) ?? null,
     }];
   });

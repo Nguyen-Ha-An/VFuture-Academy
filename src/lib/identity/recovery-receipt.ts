@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { env } from '@/lib/env';
+import { recoveryReturnPath } from './recovery-return';
 import { routes } from '@/lib/routes';
 import { authLinkRedirect } from './legacy-callback';
 
@@ -30,12 +31,12 @@ function signature(origin: string, attempt: string, expiry: string, userId: stri
 }
 
 /** Each recovered session gets a distinct form and HttpOnly proof, including in separate tabs. */
-export function beginPasswordReset(appUrl: URL, session: { user: { id: string }; access_token: string }) {
+export function beginPasswordReset(appUrl: URL, session: { user: { id: string }; access_token: string }, next?: string) {
   if (!session.user?.id || !session.access_token) throw new Error('Missing recovery session');
   const attempt = randomBytes(24).toString('base64url');
   const expiry = String(Math.floor(Date.now() / 1000) + WINDOW_SECONDS);
   const receipt = `${expiry}.${signature(appUrl.origin, attempt, expiry, session.user.id, session.access_token).toString('base64url')}`;
-  const response = authLinkRedirect(appUrl, routes.auth.resetPassword({ recovery: attempt }));
+  const response = authLinkRedirect(appUrl, routes.auth.resetPassword({ recovery: attempt, next: recoveryReturnPath(next) }));
   response.cookies.set(recoveryCookieName(attempt), receipt, { ...recoveryCookieOptions(appUrl), maxAge: WINDOW_SECONDS });
   return response;
 }

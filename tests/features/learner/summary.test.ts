@@ -200,7 +200,7 @@ describe('learner summary readers', () => {
       }])],
       activity_state: [successful([])],
     });
-    const dependencies = { recommended: vi.fn().mockResolvedValue(undefined), listSubmissions: vi.fn().mockResolvedValue([]) };
+    const dependencies = { recommended: vi.fn().mockResolvedValue(undefined) };
 
     const draft = await readLearnerHome({ userId: 'user-1', roles: [] }, 'en', databaseForGrade(false), new Date(), dependencies);
     const released = await readLearnerHome({ userId: 'user-1', roles: [] }, 'en', databaseForGrade(true), new Date(), dependencies);
@@ -223,7 +223,7 @@ describe('learner summary readers', () => {
       'en',
       database,
       new Date('2026-09-05T00:00:00Z'),
-      { recommended, listSubmissions: vi.fn().mockResolvedValue([]) },
+      { recommended },
     );
 
     expect(recommended).toHaveBeenCalledWith({
@@ -239,12 +239,12 @@ describe('learner summary readers', () => {
       branch_memberships: [successful({ status: 'suspended' })], enrollments: [successful([])],
     });
     await readLearnerHome({ userId: 'user-1', roles: [] }, 'en', database, new Date(),
-      { recommended, listSubmissions: vi.fn() });
+      { recommended });
     expect(recommended).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', branchId: null }));
   });
 
   it('shows only released assignment feedback from the pinned course version', async () => {
-    const listSubmissions = vi.fn().mockResolvedValue([
+    const submissions = [
       {
         id: 'new-unreleased', course_version_id: 'version-1', submitted_at: '2026-09-05T00:00:00Z',
         grades: [{ released: false, decision: 'changes_requested', feedback: { en: 'Hidden notes' }, graded_at: '2026-09-05T01:00:00Z' }],
@@ -257,7 +257,7 @@ describe('learner summary readers', () => {
         id: 'released', course_version_id: 'version-1', submitted_at: '2026-09-03T00:00:00Z',
         grades: [{ released: true, decision: 'changes_requested', feedback: { en: 'Clarify your evidence.' }, graded_at: '2026-09-03T01:00:00Z' }],
       },
-    ]);
+    ].map(row => ({ ...row, item_id: 'assignment-1' }));
     const database = new SupabaseStub({
       profiles: [successful({ display_name: 'Avery', locale: 'en' }), successful({ branch_id: 'branch-1' })],
       enrollments: [successful([{
@@ -269,7 +269,7 @@ describe('learner summary readers', () => {
       }])],
       lesson_progress: [successful([])],
       exam_grades: [successful([])],
-      assignment_submissions: [successful([])],
+      assignment_submissions: [successful(submissions)],
       activity_state: [successful([])],
     });
 
@@ -278,14 +278,14 @@ describe('learner summary readers', () => {
       'en',
       database,
       new Date('2026-09-05T00:00:00Z'),
-      { recommended: vi.fn().mockResolvedValue(undefined), listSubmissions },
+      { recommended: vi.fn().mockResolvedValue(undefined) },
     );
 
-    expect(listSubmissions).toHaveBeenCalledWith({ userId: 'user-1', roles: [] }, 'course-1', 'assignment-1');
+    expect(database.queriesFor('assignment_submissions')).toHaveLength(1);
     expect(result.continueLearning).toBeNull();
     expect(result.feedback).toEqual({
       courseId: 'course-1', courseTitle: 'Course', itemId: 'assignment-1', itemTitle: 'Project',
-      kind: 'assignment', decision: 'changes_requested', message: 'Clarify your evidence.', at: '2026-09-03T01:00:00Z',
+      kind: 'assignment', submissionId: 'released', decision: 'changes_requested', message: 'Clarify your evidence.', at: '2026-09-03T01:00:00Z',
     });
     expect(JSON.stringify(result)).not.toContain('Hidden notes');
     expect(JSON.stringify(result)).not.toContain('Wrong version');

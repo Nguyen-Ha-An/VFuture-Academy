@@ -9,6 +9,7 @@ import { EMAIL_LINK_COOKIE, readEmailLink } from '@/lib/identity/email-link';
 import { authLinkRedirect, callbackFailure, completeLegacySignIn, providerFailureReason } from '@/lib/identity/legacy-callback';
 import { popupCompletionResponse } from '@/lib/identity/popup-server';
 import { academyBackend } from '@/lib/identity/provider';
+import { recoveryReturnPath } from '@/lib/identity/recovery-return';
 import { beginPasswordReset } from '@/lib/identity/recovery-receipt';
 import { routes } from '@/lib/routes';
 
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   const { type, tokenHash, next, popupAttempt } = pending;
   if (form.get('decision') === 'cancel') {
     if (popupAttempt) return popupCompletionResponse(appUrl.origin, popupAttempt, 'error');
-    return authLinkRedirect(appUrl, recovery ? routes.auth.forgotPassword() : routes.auth.login({ next }));
+    return authLinkRedirect(appUrl, recovery ? routes.auth.forgotPassword({ next: recoveryReturnPath(next) }) : routes.auth.login({ next }));
   }
   if (form.get('decision') !== 'confirm') return reject(400);
   const email = z.string().trim().max(320).email().safeParse(form.get('email'));
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
       return authLinkRedirect(appUrl, routes.auth.confirmEmail({ recovery: recovery ? 1 : undefined, result: 'account' }));
     }
     const response = recovery
-      ? beginPasswordReset(appUrl, session)
+      ? beginPasswordReset(appUrl, session, next)
       : await completeLegacySignIn(candidate, user.id, appUrl, next, popupAttempt);
     for (const { name, value, options } of cookieWrites) response.cookies.set(name, value, options);
     // Supabase consumes the grant once. Let the short-lived staging cookie expire

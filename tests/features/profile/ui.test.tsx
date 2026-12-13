@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render as renderUI, screen } from '@testing-library/react';
+import { cleanup, render as renderUI, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
@@ -10,12 +10,18 @@ import { CanvasProvider } from '@/features/canvas/ui';
 import type { ReactNode } from 'react';
 import { PublicProfileView } from '@/features/profile/ui/PublicProfileView';
 import en from '@/messages/en.json';
+import { withBenchMessages } from '@/messages/bench';
+import { ProfileHandle, ProfilePublicLink } from '@/features/workspace-ui/profile/ProfileHandle';
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useServerInsertedHTML: vi.fn(), useRouter: () => ({ refresh }) }));
 
 const render = (ui: ReactNode) => renderUI(<CanvasProvider theme="light">{ui}</CanvasProvider>);
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  refresh.mockClear();
 });
 
 describe('profile UI', () => {
@@ -68,12 +74,12 @@ describe('profile UI', () => {
     expect(card).toHaveClass('vf-card');
     expect(container.querySelector('.vf-card .vf-card')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Public handle' })).toBeRequired();
-    expect(screen.getByRole('textbox', { name: 'Public handle' })).toHaveAttribute('pattern', '[a-z0-9][a-z0-9_-]{2,31}');
+    expect(screen.getByRole('textbox', { name: 'Public handle' })).toHaveAttribute('pattern', '[a-z0-9][a-z0-9_\\-]{2,31}');
     for (const button of screen.getAllByRole('button', { name: 'Save' })) expect(button).toHaveAttribute('type', 'submit');
   });
 
   it('confirms a saved handle with a Notice and broadcasts it to the profile head', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: { handle: 'STU-future_builder_new' } })));
     const saved = vi.fn();
     window.addEventListener('profile-handle-saved', saved);
     const user = userEvent.setup();
@@ -96,6 +102,36 @@ describe('profile UI', () => {
     expect(saved.mock.calls[0][0].detail).toEqual({ handle: 'STU-future_builder_new' });
     expect(fetch).toHaveBeenCalledWith('/api/v1/profile/handle', expect.objectContaining({body: JSON.stringify({handle:'STU-future_builder_new'})}));
     window.removeEventListener('profile-handle-saved', saved);
+  });
+
+  it('publishes only confirmed values, refreshes the account and preserves the other draft', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: { profilePublic: true } }))
+      .mockResolvedValueOnce(Response.json({ data: { handle: 'STU-original_new' } }))
+      .mockResolvedValueOnce(Response.json({ data: { profilePublic: false } })));
+    const user = userEvent.setup();
+    render(<NextIntlClientProvider locale="en" messages={withBenchMessages(en, 'en')}>
+      <ProfileHandle handle="STU-original" />
+      <ProfilePublicLink handle="STU-original" profilePublic={false} />
+      <ProfileSettings initial={{ handle: 'STU-original', displayName: 'Avery', profilePublic: false }} />
+    </NextIntlClientProvider>);
+    const input = screen.getByRole('textbox', { name: 'Public handle' });
+    const visibility = screen.getByRole('checkbox');
+    const [saveHandle, savePublic] = screen.getAllByRole('button', { name: 'Save' });
+    await user.type(input, '_new');
+    await user.click(visibility);
+    expect(screen.queryByRole('link')).toBeNull();
+    await user.click(savePublic);
+    expect(await screen.findByRole('link')).toHaveAttribute('href', '/u/STU-original');
+    expect(input).toHaveValue('original_new');
+    await user.click(visibility);
+    await user.click(saveHandle);
+    expect(await screen.findByText('@STU-original_new')).toBeVisible();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/u/STU-original_new');
+    expect(visibility).not.toBeChecked();
+    await user.click(savePublic);
+    await waitFor(() => expect(screen.queryByRole('link')).toBeNull());
+    expect(refresh).toHaveBeenCalledTimes(3);
   });
 
   it.each([

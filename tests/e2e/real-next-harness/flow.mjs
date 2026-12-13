@@ -31,6 +31,15 @@ try{
   const startPath=`/api/v1/exams/${manifest.itemId}/attempts`;
   const started=await call('learner',startPath,{method:'POST',body:{courseId:manifest.courseId}});assert.equal(started.status,200,started.text);
   const attempt=started.json.data.attemptId;assert.match(attempt,/^[a-f0-9-]{36}$/);
+  const today = await call('learner', '/app');
+  assert.equal(today.status, 200);
+  assert.match(today.text, /<h1[^>]*>(Today|Hôm nay)<\/h1>/);
+  const actionLink = today.text.match(/<a\b[^>]*data-canvas-action="continue"[^>]*>/)?.[0];
+  assert.ok(actionLink?.includes(`href="/app/courses/${manifest.courseId}/items/${manifest.itemId}"`), 'Today resumes the owned exam');
+  const taskList = await call('learner','/api/v1/learning/tasks?locale=en');
+  assert.equal(taskList.status, 200);
+  assert.ok(taskList.json.data.some(row => row.submissionId === attempt && row.status === 'in_progress'));
+  assert.ok(taskList.json.data.every(row => !('actionable' in row)));
   const answerPath=`/api/v1/exams/attempts/${attempt}/answers`;
   const saved=await call('learner',answerPath,{method:'PUT',body:{answers:manifest.answers}});assert.equal(saved.status,200,saved.text);
   const rows=Object.fromEntries(saved.json.data.map(row=>[row.questionId,row.answer]));for(const [id,answer] of Object.entries(manifest.answers))assert.deepEqual(rows[id],answer);

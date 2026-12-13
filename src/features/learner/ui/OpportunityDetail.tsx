@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ArrowDown } from 'lucide-react';
+import '@/features/workspace-ui/learner/explore.css';
 import { useTranslations } from 'next-intl';
 
 import { FrameScope, RenderScope } from '@/content-engine/render/render-context';
@@ -81,7 +83,7 @@ export function OpportunityDetail({ opportunity, listContext, catalog, locale, n
   const dates = ([['openAt', opportunity.openAt], ['closeAt', opportunity.closeAt], ['startAt', opportunity.startAt], ['endAt', opportunity.endAt]] as const)
     .filter((entry): entry is readonly [typeof entry[0], string] => entry[1] !== null && Number.isFinite(Date.parse(entry[1])));
   const courseStatus = (status?: string) => status === 'active' || status === 'completed' || status === 'dropped' ? t(`courseStatuses.${status}`) : t('courseStatuses.notStarted');
-  const courseCard = (heading: string, ids: string[]) => ids.length ? <Card title={heading} flush>
+  const courseCard = (heading: string, ids: string[], titleId?: string) => ids.length ? <Card title={heading} titleId={titleId} focusableTitle={Boolean(titleId)} flush>
     <ul className="vf-l-rows">{ids.map((id) => <li key={id} className="vf-l-row">
       {courseNames.has(id) ? <Link href={routes.learner.course(id)} className="vf-l-row-link">{courseNames.get(id)}</Link> : <span className="vf-meta">{t('courseUnavailable')}</span>}
       <StateTag tone={courseTone(statuses.get(id))}>{courseStatus(statuses.get(id))}</StateTag>
@@ -111,7 +113,13 @@ export function OpportunityDetail({ opportunity, listContext, catalog, locale, n
     />}
     action={{
       title: t('nextStep'),
-      body: <p>{t(availability === 'open' && eligibility.eligible ? 'eligible' : availability !== 'open' ? `action.${availability}` : 'ineligible')}</p>,
+      body: <>
+        <p>{t(availability === 'open' && eligibility.eligible ? 'eligible' : availability !== 'open' ? `action.${availability}` : 'ineligible')}</p>
+        {!eligibility.eligible && <a href="#opportunity-required" className="vf-explore-jump">
+          {t('requiredCourses')} ({opportunity.requiredCourses.length - eligibility.incompleteCourseIds.length}/{opportunity.requiredCourses.length})
+          <ArrowDown size={16} aria-hidden />
+        </a>}
+      </>,
       action: <OpportunityAction opportunityId={opportunity.id} applicationUrl={opportunity.applicationUrl} internalApplication={opportunity.internalApplication} initiallyInterested={opportunity.interested} availability={availability} eligible={eligibility.eligible} />,
       note: opportunity.internalApplication ? t('interestNotice') : undefined,
     }}
@@ -132,7 +140,7 @@ export function OpportunityDetail({ opportunity, listContext, catalog, locale, n
     {opportunity.recommendedSkills.length ? <Card title={t('recommendedSkills')}>
       <ul className="vf-l-tags">{opportunity.recommendedSkills.map((skill) => <li key={skill}><StateTag plain>{skillNames.get(skill) || readableId(skill)}</StateTag></li>)}</ul>
     </Card> : null}
-    {courseCard(t('requiredCourses'), opportunity.requiredCourses)}
+    {courseCard(t('requiredCourses'), opportunity.requiredCourses, 'opportunity-required')}
     {courseCard(t('recommendedCourses'), opportunity.recommendedCourses)}
   </DetailPage></>;
 }

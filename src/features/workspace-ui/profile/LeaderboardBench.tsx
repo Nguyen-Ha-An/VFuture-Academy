@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
+import './student-profile.css';
+import { ProfileReadFailure } from './ProfileReadFailure';
 import { SupportTable } from '../support/SupportTable';
 
 import { routes } from '@/lib/routes';
@@ -25,7 +27,7 @@ export function LeaderboardBenchHead({ scope, week }: { scope: LeaderboardScopeV
 
 export type LeaderboardBoardViewProps = {
   entries: readonly LeaderboardEntry[];
-  viewer: LeaderboardViewer;
+  viewer: LeaderboardViewer | null;
   /** The learner requested a school board that they cannot open. */
   unavailableSchool?: 'unassigned' | 'suspended';
   /** Last week's rank by handle; when present a rank-change column renders. */
@@ -39,22 +41,25 @@ export type LeaderboardBoardViewProps = {
 export function LeaderboardBoardView({ entries, viewer, unavailableSchool, previousRanks }: LeaderboardBoardViewProps) {
   const t = useTranslations('leaderboard');
   const b = useTranslations('bench.profile.leaderboard');
+  const common = useTranslations('common');
   const certificatesT = useTranslations('bench.profile.certificates');
   const locale = useLocale();
-  if (unavailableSchool) return <div className="canvas-panel canvas-empty vf-block"><EmptyBench title={t(unavailableSchool === 'suspended' ? 'schoolSuspended' : 'noBranch')} /></div>;
+  if (unavailableSchool) return <div className="canvas-panel canvas-empty vf-block"><EmptyBench title={t(unavailableSchool === 'suspended' ? 'schoolSuspended' : 'noBranch')} action={<Link className="vf-btn" href={routes.learner.leaderboard({ scope: 'global' })}>{t('global')}</Link>} /></div>;
   const slice = leaderboardRows(entries, viewer);
   if (slice.empty) return <div className="canvas-panel canvas-empty vf-block"><EmptyBench title={b('emptyTitle')} description={b('emptyBody')} action={<Link className="vf-btn" href={routes.learner.courses()}>{certificatesT('browse')} <span aria-hidden="true">→</span></Link>} /></div>;
   const number = new Intl.NumberFormat(intlLocale(locale));
 
   return <section aria-label={b('board')} className="canvas-panel vf-block p-4 sm:p-6">
     <div className="vf-block-head"><Meta as="span">{b('learners', { count: entries.length })}</Meta>{slice.viewerRank ? <Meta as="span">{b('yourRank', { rank: slice.viewerRank })}</Meta> : null}</div>
+    {viewer === null && <ProfileReadFailure label={common('accountSettings')} />}
     <SupportTable caption={t('caption')} columns={[
       { key: 'rank', label: t('rank') }, { key: 'learner', label: t('learner') }, { key: 'points', label: t('points') },
       ...(previousRanks ? [{ key: 'change', label: b('change') }] : []),
     ]} rows={slice.rows.map((row, index) => {
       if (row.kind === 'gap') return { key: `gap-${index}`, cells: [<span key="gap" aria-label={b('gap')}>…</span>, '', '', ...(previousRanks ? [''] : [])] };
       if (row.kind === 'unranked') return { key: 'viewer-unranked', current: true, cells: [
-        '—', <div key="name"><span className="vf-lb-name">{row.reason === 'no-xp' ? b('noXp') : b('private')}</span><span className="vf-sub">{row.reason === 'no-xp' ? b('enter') : b('privateHint')}</span></div>,
+        '—', <div key="name"><span className="vf-lb-name">{row.reason === 'no-xp' ? b('noXp') : b('private')}</span><span className="vf-sub">{row.reason === 'no-xp' ? b('enter') : b('privateHint')}</span>
+          {row.reason === 'private' && <Link href={routes.learner.profile() + '#profile-settings-heading'}>{common('accountSettings')}</Link>}</div>,
         row.reason === 'no-xp' ? '0' : '—', ...(previousRanks ? ['—'] : []),
       ] };
       const { entry } = row;

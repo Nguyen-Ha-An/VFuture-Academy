@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ locale: 'en', tasks: vi.fn(), user: vi.fn(async () => ({ id: 'learner-1' })) }));
 vi.mock('next-intl/server', () => ({ getLocale: async () => mocks.locale }));
 vi.mock('@/lib/auth', () => ({ requireUser: mocks.user }));
-vi.mock('@/features/coursework/service', () => ({ listCourseTasks: mocks.tasks }));
+vi.mock('@/features/coursework/service', () => ({ listActionTasks: mocks.tasks }));
 import LearnerTasksPage from '@/app/app/tasks/page';
 afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.locale = 'en'; });
 

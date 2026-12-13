@@ -1,0 +1,49 @@
+.vf-canvas .canvas-explore .vf-l-explore a {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 6px 16px;
+  padding: clamp(16px, 2vw, 28px);
+  overflow-wrap: anywhere;
+}
+.vf-canvas .canvas-explore .vf-l-explore :is(h2, p) { grid-column: 2; }
+.vf-canvas .canvas-explore .vf-l-explore h2 { font-size: 1.125rem; font-weight: 600; color: var(--vf-signal); }
+.vf-canvas .canvas-explore .vf-l-explore p { line-height: 1.55; }
+.vf-canvas .canvas-explore .vf-explore-icon {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--vf-radius-card);
+  background: var(--vf-signal-soft);
+  color: var(--vf-signal);
+}
+.vf-canvas .canvas-explore .vf-l-arrow { grid-area: 1 / 3; align-self: center; }
+.vf-canvas .canvas-explore .vf-l-explore a:focus-visible { outline: 3px solid var(--vf-signal); outline-offset: -3px; }
+.vf-canvas .canvas-explore .vf-l-explore a:is(:hover,:focus-visible) h2 { text-decoration: underline; text-underline-offset: 4px; }
+
+.vf-canvas .vf-explore-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 600;
+  color: var(--vf-signal);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.vf-canvas .vf-l-detail :is(#resource-attachments, #opportunity-required) {
+  scroll-margin-top: calc(var(--canvas-header-height) + 20px);
+}
+.vf-canvas .vf-l-detail .vf-l-action-note { font: inherit; font-size: .875rem; line-height: 1.55; }
+.vf-canvas .vf-l-detail a.vf-l-row-link { color: var(--vf-signal); font-weight: 600; }
+.vf-canvas .vf-l-detail a.vf-l-row-link:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.vf-canvas .vf-l-detail .vf-resource-file { display: grid; grid-template-columns: 1fr auto; }
+@media (max-width: 480px) {
+  .vf-canvas .canvas-explore .vf-l-explore a { gap: 4px 10px; padding: 16px 12px; }
+  .vf-canvas .canvas-explore .vf-explore-icon { width: 36px; height: 36px; }
+  .vf-canvas .canvas-explore .vf-l-explore p { font-size: .9375rem; }
+}

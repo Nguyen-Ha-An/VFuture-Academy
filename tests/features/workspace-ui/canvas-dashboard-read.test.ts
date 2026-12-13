@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 const reads = vi.hoisted(() => ({ tasks: vi.fn(), results: vi.fn(), announcements: vi.fn() }));
-vi.mock('@/features/coursework/service', () => ({ listCourseTasks: reads.tasks, listCourseResults: reads.results, listLearningAnnouncements: reads.announcements }));
+vi.mock('@/features/coursework/service', () => ({ listActionTasks: reads.tasks, listCourseResults: reads.results, listLearningAnnouncements: reads.announcements }));
 import { dashboardTasks, dashboardResults, dashboardAnnouncements } from '@/features/workspace-ui/learner/canvas-read.server';
 const actor = { userId: 'learner', roles: [] };
 afterEach(() => vi.clearAllMocks());

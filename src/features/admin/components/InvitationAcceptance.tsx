@@ -1,30 +1,64 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/classic';
+import { routes } from '@/lib/routes';
 import { responseData } from './member-admin-ui';
+import '@/features/workspace-ui/auth/entrance.css';
+
+type State = 'ready' | 'accepting' | 'accepted' | 'failed' | 'signed-out';
 
 export function InvitationAcceptance({ token, destination, canAccessAdmin }: { token: string; destination: '/app' | '/admin' | '/studio' | '/grading'; canAccessAdmin: boolean }) {
   const t = useTranslations('memberAdmin');
   const common = useTranslations('common');
-  const [accepting, setAccepting] = useState(false);
-  const [accepted, setAccepted] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const vi = useLocale() === 'vi';
+  const [state, setState] = useState<State>('ready');
+  const action = useRef<HTMLAnchorElement>(null);
+  useEffect(() => { action.current?.focus(); }, [state]);
 
   async function accept() {
-    setAccepting(true); setFailed(false);
+    setState('accepting');
     try {
-      const result = await responseData<{ accepted: true; branchId: string }>(await fetch('/api/v1/admin/invitations/accept', {
+      const response = await fetch('/api/v1/admin/invitations/accept', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
-      }));
-      if (!result.accepted) throw new Error('not_accepted');
-      setAccepted(true);
-    } catch { setFailed(true); }
-    finally { setAccepting(false); }
+      });
+      if (response.status === 401) {
+        setState('signed-out');
+        return;
+      }
+      const result = await responseData<{ accepted: true; branchId: string }>(response);
+      setState(result.accepted ? 'accepted' : 'failed');
+    } catch { setState('failed'); }
   }
 
-  return <main className="mx-auto flex min-h-[60vh] max-w-xl items-center px-4 py-12"><section className="w-full space-y-6 rounded-lg border border-border bg-card p-6 shadow-sm" aria-labelledby="invite-acceptance-title"><div><p className="font-mono text-xs font-medium tracking-[0.16em] text-primary uppercase">VFUTURE</p><h1 id="invite-acceptance-title" className="mt-3 text-2xl font-semibold tracking-tight">{t('acceptInvitation')}</h1><p className="mt-2 text-muted-foreground">{t('acceptInviteDescription')}</p></div>{accepted ? <div className="space-y-4" role="status" aria-live="polite"><p className="text-emerald-700">{t('invitationAccepted')}</p><Link href={destination} className="inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">{destination === '/studio' ? common('openStudio') : destination === '/grading' ? common('openGrading') : canAccessAdmin ? t('continueToAdmin') : t('continueToApp')}</Link></div> : <div className="space-y-4">{failed ? <p role="alert" className="text-sm text-destructive">{t('inviteAcceptError')}</p> : null}<div className="flex flex-wrap gap-3"><Button disabled={accepting} onClick={() => void accept()}>{accepting ? t('acceptingInvitation') : t('acceptInvitation')}</Button>{failed ? <Button className="bg-secondary text-secondary-foreground hover:bg-secondary/80" disabled={accepting} onClick={() => void accept()}>{t('retry')}</Button> : null}</div></div>}</section></main>;
+  const destinationLabel = () => destination === '/studio' ? common('openStudio')
+    : destination === '/grading' ? common('openGrading')
+      : canAccessAdmin ? t('continueToAdmin') : t('continueToApp');
+  const linkClass = 'inline-flex min-h-11 w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground';
+
+  return <main className="entrance-shell">
+    <div className="entrance-content">
+      <section className="space-y-5" aria-labelledby="invite-acceptance-title">
+        <p className="text-sm font-semibold text-primary">VFuture Academy</p>
+        <h1 id="invite-acceptance-title" className="font-semibold">{t('acceptInvitation')}</h1>
+        {state === 'accepted' ? <>
+          <p role="status">{t('invitationAccepted')}</p>
+          <Link ref={action} href={destination} className={linkClass}>{destinationLabel()}</Link>
+        </> : state === 'signed-out' ? <>
+          <p role="alert">{vi ? 'Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.' : 'Your session expired. Sign in again to continue.'}</p>
+          <Link ref={action} href={routes.auth.login({ next: `/invite/${token}` })} className={linkClass}>{vi ? 'Đăng nhập' : 'Sign in'}</Link>
+        </> : <>
+          <p className="text-muted-foreground">{t('acceptInviteDescription')}</p>
+          {state === 'failed' && <p role="alert" className="text-sm text-destructive">{t('inviteAcceptError')}</p>}
+          <Button className="w-full" disabled={state === 'accepting'} aria-busy={state === 'accepting'} onClick={() => void accept()}>
+            {state === 'accepting' ? t('acceptingInvitation') : state === 'failed' ? t('retry') : t('acceptInvitation')}
+          </Button>
+          {state === 'failed' && <Link href={destination} className="block py-2 text-center text-sm text-primary">{destinationLabel()}</Link>}
+        </>}
+      </section>
+    </div>
+  </main>;
 }

@@ -6,7 +6,9 @@ import type { Locale } from '@/content-engine';
 import { getCourse, listCatalog } from '@/features/catalog/service';
 import { getCourseTeachers } from '@/features/teaching/assignments';
 import { learnerTeacherLabel } from '@/features/teaching/ui/learner-teacher-label';
-import { listCourseResults, listCourseTasks, listLearningAnnouncements, listLearningCalendar } from '@/features/coursework/service';
+import { nextAction } from '@/features/learner/next-action';
+import { recentLessonActivity } from '@/features/learner/summary';
+import { listCourseResults, listActionTasks, listLearningAnnouncements, listLearningCalendar } from '@/features/coursework/service';
 import { parseCatalogContext, type CatalogSearchParams } from '@/features/learner/catalog-filters';
 import { CourseCta } from '@/features/learner/ui/CourseCta';
 import type { PrerequisiteLink } from '@/features/learner/ui/EnrollButton';
@@ -24,6 +26,7 @@ import { Crumbs } from '@/features/workspace-ui/ui/PageHeader';
 import { ApiError } from '@/lib/api';
 import { requireUser } from '@/lib/auth';
 import { routes } from '@/lib/routes';
+import { withLearnerOrigin } from '@/features/learner/navigation';
 
 type Course = Awaited<ReturnType<typeof getCourse>>;
 const KIND_ICONS = { lesson: BookOpen, exam: FileQuestion, assignment: ClipboardList };
@@ -48,6 +51,7 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
   const listContext = parseCatalogContext(listParams);
   const tab = courseTab(listParams.view);
   const month = calendarMonth(typeof listParams.month === 'string' ? listParams.month : undefined);
+  const fromCourse = (href: string) => withLearnerOrigin(href, { ...listContext, view: tab, month: month.key });
   const actor = { userId: user.id, roles: [] };
   let course: Course;
   try { course = await getCourse(actor, courseId, locale); }
@@ -63,11 +67,26 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
   const prerequisites = await prerequisiteLinks(user.id, course, locale);
   const items = course.outline.modules.flatMap(module => module.items);
   const firstItem = items[0];
-  const firstIncomplete = items.find(item => item.status !== 'completed') ?? firstItem;
-  const itemCta = course.enrollment?.status === 'completed' ? firstItem && { item: firstItem, label: t('review') } : course.enrollment && firstIncomplete && { item: firstIncomplete, label: t('continue') };
+  const query = { courseId, locale };
+  const chooseNext = tab === 'overview' && course.enrollment?.status === 'active';
+  const [actions, recent] = await Promise.all([
+    (chooseNext || (tab === 'assignments' && course.enrollment))
+      ? secondary(() => listActionTasks(actor, query)) : [],
+    chooseNext && course.versionId ? secondary(() => recentLessonActivity(actor, course.versionId)) : null,
+  ]);
+  const next = chooseNext && nextAction(items.map(item => ({
+    courseId: course.id, courseTitle: course.meta.title, versionId: course.versionId,
+    itemId: item.id, title: item.title, required: item.required,
+    kind: item.type === 'exam' || item.type === 'assignment' ? item.type : 'lesson',
+    completed: item.status === 'completed', lastActivity: recent?.get(item.id),
+  })), actions, new Date());
+  const itemCta = course.enrollment?.status === 'completed' && firstItem
+    ? { href: fromCourse(routes.learner.courseItem(course.id, firstItem.id)), label: t('review') }
+    : next ? { href: fromCourse(next.href), label: next.reason === 'exam' ? copy.resumeExam
+      : next.reason === 'revision' ? copy.revise : next.reason === 'deadline' ? copy.startTask : t('continue') } : null;
   const { completedItems, totalItems } = course.progress;
   const progressLabel = t('progress', { done: completedItems, total: totalItems });
-  const cta = <CourseCta courseId={course.id} enrolled={Boolean(course.enrollment)} cta={itemCta ? { href: routes.learner.courseItem(course.id, itemCta.item.id), label: itemCta.label } : null} prerequisites={prerequisites} />;
+  const cta = <CourseCta courseId={course.id} enrolled={Boolean(course.enrollment)} cta={itemCta} prerequisites={prerequisites} />;
   const duration = courseDuration(course.meta.estimatedMinutes ?? 0);
   const durationLabel = duration
     ? duration.hours === 0 ? t('durationMinutes', duration)
@@ -85,7 +104,7 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
       <ol className="vf-l-rows">{module.items.map(item => {
         const ItemIcon = KIND_ICONS[item.type as keyof typeof KIND_ICONS] ?? BookOpen;
         const body = <><span className="vf-l-item-code" aria-hidden="true"><ItemIcon size={20} /></span><span className="min-w-0 break-words"><span className="vf-l-item-title">{item.title}</span><span className="vf-meta vf-l-item-meta"><span className="sr-only">{enums(`kind.${item.type}`)} · </span>{item.required ? t('required') : t('optional')}</span></span></>;
-        return <li key={item.id}>{course.enrollment ? <Link href={routes.learner.courseItem(course.id, item.id)} className="vf-l-item">{body}<StateTag tone={statusTone(item.status)}>{enums(`status.${item.status}`)}</StateTag></Link> : <div className="vf-l-item" data-locked="">{body}<span><LockKeyhole className="size-4" aria-hidden="true" /><span className="sr-only">{t('previewLocked')}</span></span></div>}</li>;
+        return <li key={item.id}>{course.enrollment ? <Link href={fromCourse(routes.learner.courseItem(course.id, item.id))} className="vf-l-item">{body}<StateTag tone={statusTone(item.status)}>{enums(`status.${item.status}`)}</StateTag></Link> : <div className="vf-l-item" data-locked="">{body}<span><LockKeyhole className="size-4" aria-hidden="true" /><span className="sr-only">{t('previewLocked')}</span></span></div>}</li>;
       })}</ol>
     </details>) : <CanvasEmpty>{t('outlineEmpty')}</CanvasEmpty>}
   </section>;
@@ -99,7 +118,7 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
       {targets.length > 0 && <>: {targets.map((target, targetIndex) => <span key={`${target.id}:${targetIndex}`}>
         {targetIndex > 0 ? '; ' : ''}
         {course.enrollment && target.itemId && target.title
-          ? <Link href={routes.learner.courseItem(course.id, target.itemId)}>{target.title}</Link>
+          ? <Link href={fromCourse(routes.learner.courseItem(course.id, target.itemId))}>{target.title}</Link>
           : target.title ?? t('requirementTargets.unresolvedId', { id: target.id })}
       </span>)}</>}
     </p>{course.enrollment && <span className="vf-l-req-state">{requirement.progress && <span className="vf-meta">{t('requirementProgress', requirement.progress)}</span>}<StateTag tone={requirement.satisfied ? 'signal' : 'neutral'}>{requirement.satisfied ? t('requirementMet') : t('requirementPending')}</StateTag></span>}</li>;
@@ -108,13 +127,13 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
     {course.meta.learningOutcomes.length > 0 && <Card title={t('outcomes')} titleId="outcomes-heading"><ul className="vf-l-outcomes">{course.meta.learningOutcomes.map((outcome, index) => <li key={index}>{outcome}</li>)}</ul></Card>}
     {!course.enrollment && outline}{requirements}
   </div><aside className="canvas-course-overview-aside" aria-label={copy.courseInformation}>
-    <ActionPanel title={t('nextStep')} status={course.enrollment ? { tone: 'signal', label: course.enrollment.status === 'completed' ? enums('status.completed') : t('enrolled') } : undefined} body={course.enrollment && totalItems > 0 ? <><p className="vf-meta">{progressLabel}</p><ToleranceBar value={totalItems ? completedItems / totalItems * 100 : 0} label={progressLabel} /></> : undefined} action={cta} />
+    <ActionPanel title={t('nextStep')} note={next ? next.title : undefined} status={course.enrollment ? { tone: 'signal', label: course.enrollment.status === 'completed' ? enums('status.completed') : t('enrolled') } : undefined} body={course.enrollment && totalItems > 0 ? <><p className="vf-meta">{progressLabel}</p><ToleranceBar value={totalItems ? completedItems / totalItems * 100 : 0} label={progressLabel} /></> : undefined} action={cta} />
+    {chooseNext && !next && <p className="canvas-muted">{actions ? copy.finished : copy.unavailable} <Link href={routes.learner.course(course.id, { ...listContext, view: 'modules' })}>{copy.modules}</Link></p>}
     <Card title={focus('courseInformation')} titleId="course-information-heading"><dl className="vf-l-dl">{info.map(entry => <div key={entry.label}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl>{course.skills.length > 0 && <><h3 className="vf-l-subhead">{t('skills')}</h3><ul className="vf-l-tags">{course.skills.map(skill => <li key={skill.id}><StateTag plain>{skill.name}</StateTag></li>)}</ul></>}</Card>
   </aside></div>;
   // Load only the selected tab. A secondary read failure leaves the course and its learning actions usable.
   async function secondary<T>(read: () => Promise<T>): Promise<T | null> { try { return await read(); } catch (error) { console.error('[learner course] tab unavailable', error); return null; } }
-  const query = { courseId, locale };
-  const tasks = tab === 'assignments' && course.enrollment ? await secondary(() => listCourseTasks(actor, query)) : [];
+  const tasks = actions;
   const results = tab === 'grades' && course.enrollment ? await secondary(() => listCourseResults(actor, query)) : [];
   const announcements = tab === 'announcements' && course.enrollment ? await secondary(() => listLearningAnnouncements(actor, query)) : [];
   const calendar = tab === 'calendar' && course.enrollment ? await secondary(() => listLearningCalendar(actor, { ...query, start: month.start, end: month.end })) : { events: [] };
@@ -122,9 +141,9 @@ export default async function LearnerCoursePage({ params, searchParams }: { para
   return <CanvasCourseWorkspace id={course.id} title={course.meta.title} code={course.meta.code?.trim() || enums(`pathway.${course.meta.pathway}`)} locale={locale} tab={tab} listContext={listContext}
     header={<Crumbs items={[{ label: focus('courses'), href: routes.learner.courses(listContext) }, { label: course.meta.title }]} />}
     overview={overview} modules={outline}
-    assignments={!course.enrollment ? enrollmentNotice : <div className="canvas-panel canvas-assignment-group"><CanvasTasks tasks={tasks} locale={locale} showCourse={false} emptyMessage={copy.noAssignments} /></div>}
-    grades={!course.enrollment ? enrollmentNotice : <CanvasResults results={results?.map(result => ({ ...result, score: result.points, maxScore: result.maxPoints })) ?? null} locale={locale} showCourse={false} />}
+    assignments={!course.enrollment ? enrollmentNotice : <div className="canvas-panel canvas-assignment-group"><CanvasTasks tasks={tasks?.map(task => ({ ...task, href: fromCourse(task.href) })) ?? null} locale={locale} showCourse={false} emptyMessage={copy.noAssignments} /></div>}
+    grades={!course.enrollment ? enrollmentNotice : <CanvasResults results={results?.map(result => ({ ...result, href: fromCourse(result.href), score: result.points, maxScore: result.maxPoints })) ?? null} locale={locale} showCourse={false} />}
     announcements={!course.enrollment ? enrollmentNotice : <CanvasAnnouncements entries={announcements} locale={locale} />}
-    calendar={!course.enrollment ? enrollmentNotice : <CanvasCalendar month={month.key} events={calendar?.events ?? null} locale={locale} hrefForMonth={value => routes.learner.course(course.id, { ...listContext, view: 'calendar', month: value })} />}
+    calendar={!course.enrollment ? enrollmentNotice : <CanvasCalendar month={month.key} events={calendar?.events.map(event => ({ ...event, href: fromCourse(event.href) })) ?? null} locale={locale} hrefForMonth={value => routes.learner.course(course.id, { ...listContext, view: 'calendar', month: value })} />}
   />;
 }

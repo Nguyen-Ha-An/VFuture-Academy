@@ -35,7 +35,7 @@ export default async function BuildDetailPage({ params, searchParams }: { params
     : [];
   const skillNames = new Map(catalog.flatMap(course => course.skills.map(skill => [skill.id, skill.name] as const)));
   // `?submitted=1` comes from the proposal form's redirect; the notice strips it again.
-  const submitted = listParams.submitted === '1';
+  const submitted = listParams.submitted === '1' && project.ownerId === user.id && !project.approved;
   // The notice always renders (it hides itself) so its state survives the replace's re-render.
   return <ProjectDetailBenchView
     project={project}

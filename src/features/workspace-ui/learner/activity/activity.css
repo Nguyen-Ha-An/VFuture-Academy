@@ -1,0 +1,38 @@
+/* Limit reading lines independently from wide activities and the page-wide heading. */
+.vf-learner-refined .learner-reader-prose :is(p, li) { max-width: 68ch; }
+.vf-learner-refined .learner-reader-prose :is(td, th, [data-quiz-mode]) :is(p, li) { max-width: none; }
+.vf-learner-refined .vf-activity-body { grid-template-columns: minmax(0, 1fr); }
+.vf-learner-refined .vf-activity-head > .vf-kicker { color: var(--vf-signal); }
+.vf-learner-refined .vf-activity-title { text-wrap: balance; font-weight: 600; }
+.vf-learner-refined .vf-activity-main { line-height: 1.7; overflow-wrap: anywhere; }
+.vf-learner-refined .vf-activity-main [data-block-save] {
+  font-variant-numeric: tabular-nums;
+  color: var(--vf-signal);
+  text-align: end;
+}
+.vf-learner-refined .vf-activity-main [data-block-save="pending"] { color: var(--vf-pending); }
+.vf-learner-refined .vf-activity-main [data-quiz-mode] > footer { row-gap: 1rem; }
+.vf-learner-refined .vf-activity-main [data-quiz-mode] button { min-height: 44px; }
+.vf-learner-refined .vf-activity-main [data-quiz-mode] footer [data-score] {
+  background: var(--vf-signal-soft);
+  color: var(--vf-signal);
+  border-radius: var(--vf-radius-control);
+  padding: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.vf-learner-refined .vf-activity-footer-actions { min-width: 0; }
+.vf-learner-refined .vf-activity-footer-actions > * { max-width: 100%; overflow-wrap: anywhere; }
+.vf-learner-refined .vf-activity .vf-pager-link:hover { background: var(--vf-signal-soft); }
+.vf-learner-refined .vf-exam-readout { background: var(--vf-surface); }
+.vf-learner-refined .vf-activity [data-save-state="saved"] { color: var(--vf-signal); }
+.vf-learner-refined .vf-activity [data-save-state="retrying"] { color: var(--vf-pending); }
+.vf-learner-refined .vf-activity [data-save-state="failed"] { color: var(--vf-fault); }
+.vf-learner-refined .vf-activity [role="timer"] { line-height: 1.35; font-weight: 650; }
+@media (max-width: 759px) {
+  .vf-learner-refined .vf-focus-readout { display: flex; }
+  .vf-learner-refined .vf-focus-readout > .vf-meta,
+  .vf-learner-refined .vf-focus-progress > div { display: none; }
+  .vf-learner-refined .vf-focus-progress { width: auto; font-variant-numeric: tabular-nums; }
+  .vf-learner-refined .vf-activity-footer-actions > * { flex-basis: 100%; }
+  .vf-learner-refined .vf-exam-readout .vf-readout-cell { overflow-wrap: anywhere; }
+}

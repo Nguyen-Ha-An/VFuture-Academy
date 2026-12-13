@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import '@/features/workspace-ui/learner/explore.css';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';

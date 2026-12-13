@@ -30,7 +30,7 @@ export function WelcomeForm({ next, bench = false }: { next?: string; bench?: bo
         <input type="hidden" name="next" value={safeInternalPath(next)} />
         <div className="space-y-1.5">
           <label htmlFor="display-name" className="text-sm font-medium">{t('displayName')}</label>
-          <Input ref={displayNameRef} id="display-name" name="displayName" autoComplete="name" required
+          <Input ref={displayNameRef} id="display-name" name="displayName" autoComplete="name" required maxLength={120}
             value={displayName} onChange={event => setDisplayName(event.target.value)} disabled={pending}
             aria-invalid={Boolean(state.fieldErrors.displayName)}
             aria-describedby={state.fieldErrors.displayName ? 'display-name-error' : undefined}

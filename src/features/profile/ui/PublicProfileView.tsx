@@ -4,10 +4,11 @@ import { useTranslations } from 'next-intl';
 import { resolveL10nString, type Locale } from '@/content-engine';
 import { Badge } from '@/components/ui/classic';
 import type { PublicProfile } from '@/features/profile/service';
+import { StudentShareHeader } from './StudentShareHeader';
 import { routes } from '@/lib/routes';
 
 function formatDate(value: string, locale: Locale) {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(value));
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'vi-VN', { dateStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value));
 }
 
 export function PublicProfileView({ profile, locale }: { profile: PublicProfile; locale: Locale }) {
@@ -66,23 +67,24 @@ export function PublicProfileView({ profile, locale }: { profile: PublicProfile;
   ];
 
   return (
-    <article>
+    <article className="mx-auto max-w-5xl px-5 pt-3 sm:px-8">
+      <StudentShareHeader locale={locale} />
       <header className="border-b border-border">
-        <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-24">
+        <div className="py-8 sm:py-12">
           <p className="font-mono text-xs tracking-[0.2em] text-primary uppercase">{t('eyebrow')}</p>
           <div className="mt-5 flex items-center gap-5">
             <div aria-hidden="true" className="grid size-16 shrink-0 place-items-center rounded-full bg-primary text-xl font-semibold text-primary-foreground">
               {profile.displayName.slice(0, 1).toUpperCase()}
             </div>
             <div>
-              <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">{profile.displayName}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">{profile.displayName}</h1>
               <p className="mt-2 font-mono text-sm text-muted-foreground">{t('handle', { handle: profile.handle })}</p>
             </div>
           </div>
           <p className="mt-7 text-sm text-muted-foreground"><span className="font-medium text-foreground">{t('branch')}:</span> {profile.branch?.name ?? t('independent')}</p>
         </div>
       </header>
-      <div className="mx-auto grid max-w-5xl gap-12 px-5 py-14 sm:px-8 sm:py-20">
+      <div className="grid min-w-0 grid-cols-1 gap-10 py-10">
         {sections.map((section) => (
           <section key={section.id} aria-labelledby={`${section.id}-heading`}>
             <h2 id={`${section.id}-heading`} className="text-2xl font-semibold tracking-tight">{section.title}</h2>
