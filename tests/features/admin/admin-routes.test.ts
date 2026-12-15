@@ -28,7 +28,7 @@ vi.mock('@/features/admin/management', () => ({
 }));
 
 import { POST as reissue } from '@/app/api/v1/admin/invitations/[invitationId]/reissue/route';
-import { GET as listInvitations } from '@/app/api/v1/admin/invitations/route';
+import { GET as listInvitations, POST as createInvitation } from '@/app/api/v1/admin/invitations/route';
 import { GET as listBranches, POST as createBranch } from '@/app/api/v1/studio/branches/route';
 import { PUT as updateBranch } from '@/app/api/v1/studio/branches/[branchId]/route';
 import { GET as searchUsers } from '@/app/api/v1/studio/users/route';
@@ -204,6 +204,39 @@ describe('Scoped invitation actions', () => {
     expect(mocks.managementWrite).toHaveBeenCalledExactlyOnceWith(branchContext, 'invitation.reissue', {
       invitationId, tokenHash: createHash('sha256').update(data.inviteUrl.split('/').at(-1)).digest('hex'),
     });
+  });
+
+  it.each(['teacher', 'school_admin'])('submits the committed %s invitation and keeps the replacement on mail failure', async roleId => {
+    const { env } = await import('@/lib/env');
+    const previous = env.NEXT_PUBLIC_APP_URL;
+    const send = vi.fn().mockResolvedValueOnce(new Response(null, { status: 202 })).mockRejectedValueOnce(new Error('timeout'));
+    vi.stubGlobal('fetch', send);
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('ACADEMY_INVITATION_FUNCTION_HOST', 'fixture.azurewebsites.net');
+    vi.stubEnv('ACADEMY_INVITATION_FUNCTION_KEY', 'test-key');
+    try {
+      Object.assign(env, { NEXT_PUBLIC_APP_URL: 'https://academy.vfuturelabs.org' });
+      const input = { roleId, branchId: 'vinsmc', email: 'staff@example.test' };
+      mocks.managementWrite.mockResolvedValue({ ...input, id: invitationId, expiresAt: '2030-01-01T00:00:00Z' });
+      const request = new Request('http://localhost/api/v1/admin/invitations', {
+        method: 'POST', headers: { 'content-type': 'application/json', cookie: 'locale=en' }, body: JSON.stringify(input),
+      });
+      const { data } = await (await createInvitation(request)).json();
+      expect(data.emailSubmitted).toBe(true);
+      expect(JSON.parse(send.mock.calls[0]![1].body)).toMatchObject({
+        roleId, email: input.email, locale: 'en', token: data.inviteUrl.split('/').at(-1),
+      });
+      const replacement = await reissue(new Request(url, { method: 'POST', body: '{"email":"other@example.test"}' }), { params });
+      const result = (await replacement.json()).data;
+      expect(result.emailSubmitted).toBe(false);
+      expect(result.inviteUrl).not.toBe(data.inviteUrl);
+      expect(JSON.parse(send.mock.calls[1]![1].body)).toMatchObject({ email: input.email, locale: 'vi' });
+      expect(mocks.managementWrite).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(env, { NEXT_PUBLIC_APP_URL: previous });
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('does not issue links after a change in scope or a cross-origin request', async () => {

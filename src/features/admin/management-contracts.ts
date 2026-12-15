@@ -117,7 +117,7 @@ export type ManagedInvitation = {
   status: "pending" | "accepted" | "revoked" | "expired";
   createdAt: string;
 };
-export type InvitationCreated = ManagedInvitation & { inviteUrl: string };
+export type InvitationCreated = ManagedInvitation & { inviteUrl: string; emailSubmitted: boolean };
 export type ManagementOptions = {
   azureAccountAdmin?: boolean;
   scope: AdminScope;

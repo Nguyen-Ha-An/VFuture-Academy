@@ -37,7 +37,7 @@ const messages = {
     name: 'Name', email: 'Email', school: 'School', roles: 'Roles', status: 'Status', details: 'Details',
     active: 'Active', suspended: 'Suspended', previous: 'Previous', next: 'Next', page: 'Page {page}', loading: 'Loading…',
     empty: 'No matching members.', retry: 'Retry', invitations: 'Invitations', inviteMember: 'Invite member',
-    inviteEmail: 'Email address', inviteSchool: 'School', inviteRole: 'Initial role', noRole: 'No role', sendInvite: 'Create invite',
+    inviteEmail: 'Email address', inviteSchool: 'School', inviteRole: 'Initial role', noRole: 'No role', sendInvite: 'Send invitation',
     expires: 'Expires {date}', copyLink: 'Copy invite link', revoke: 'Revoke', reissue: 'Reissue', inviteCreated: 'Invite created. Copy the one-time link now.',
     information: 'Information', schoolsRoles: 'Schools & roles', learning: 'Learning', submissionsResults: 'Submissions & results', memberDetails: 'Member details', createdAt: 'Created', role: 'Role',
     managementHistory: 'Management history', displayName: 'Display name', save: 'Save', transfer: 'Transfer school',
@@ -85,7 +85,7 @@ describe('MembersDirectory', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/options')) return data(options);
-      if (url.includes('/invitations') && init?.method === 'POST') return data({ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: 'school-admin', expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/token' }, 201);
+      if (url.includes('/invitations') && init?.method === 'POST') return data({ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: 'school-admin', expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', emailSubmitted: true, inviteUrl: 'https://example.test/invite/token' }, 201);
       if (url.includes('/invitations')) return data([]);
       return data({ items: [member], page: 1, pageSize: 20, hasMore: false });
     });
@@ -98,8 +98,9 @@ describe('MembersDirectory', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Invite member' }));
     await user.type(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Email address' }), 'new@example.com');
-    await user.click(screen.getByRole('button', { name: 'Create invite' }));
+    await user.click(screen.getByRole('button', { name: 'Send invitation' }));
     expect(await screen.findByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(screen.getByText('Invitation submitted for email delivery.')).toBeVisible();
   });
 
   it('keeps invitation input after a failed creation request', async () => {
@@ -121,7 +122,7 @@ describe('MembersDirectory', () => {
     await user.click(await screen.findByRole('button', { name: 'Invite member' }));
     const email = await screen.findByRole('textbox', { name: 'Email address' });
     await user.type(email, 'retry@example.com');
-    await user.click(screen.getByRole('button', { name: 'Create invite' }));
+    await user.click(screen.getByRole('button', { name: 'Send invitation' }));
 
     expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument();
     expect(email).toHaveValue('retry@example.com');
@@ -210,7 +211,7 @@ describe('MembersDirectory', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Invite member' }));
     await user.type(await screen.findByRole('textbox', { name: 'Email address' }), 'new@example.com');
-    const form = screen.getByRole('button', { name: 'Create invite' }).closest('form');
+    const form = screen.getByRole('button', { name: 'Send invitation' }).closest('form');
     expect(form).not.toBeNull();
     await act(async () => {
       form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -218,8 +219,9 @@ describe('MembersDirectory', () => {
     });
 
     expect(fetchMock.mock.calls.filter(([url, init]) => String(url).includes('/invitations') && init?.method === 'POST')).toHaveLength(1);
-    resolveInvite(data({ id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/token' }, 201));
+    resolveInvite(data({ emailSubmitted: false, id: 'invite-1', email: 'new@example.com', branchId: 'ans', roleId: null, expiresAt: '2026-09-13T00:00:00.000Z', status: 'pending', createdAt: '2026-09-06T00:00:00.000Z', inviteUrl: 'https://example.test/invite/token' }, 201));
     expect(await screen.findByRole('button', { name: 'Copy invite link' })).toBeInTheDocument();
+    expect(screen.getByText(/couldn’t confirm email submission/)).toBeVisible();
   });
 
   it('aborts member and supporting requests when unmounted', async () => {
@@ -322,7 +324,7 @@ describe('MembersDirectory (staff refresh)', () => {
 
     const sheet = await screen.findByRole('dialog', { name: 'Invite member' });
     expect(within(sheet).getByRole('textbox', { name: 'Email address' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Create invite' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Send invitation' })).toBeInTheDocument();
 
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -361,7 +363,7 @@ describe('MembersDirectory (staff refresh)', () => {
     await user.click(await screen.findByRole('button', { name: 'Invite member' }));
     const sheet = screen.getByRole('dialog', { name: 'Invite member' });
     await user.type(within(sheet).getByRole('textbox', { name: 'Email address' }), 'new@example.com');
-    await user.click(within(sheet).getByRole('button', { name: 'Create invite' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Send invitation' }));
     await user.click(await within(sheet).findByRole('button', { name: 'Copy invite link' }));
     expect(writeText).toHaveBeenCalledWith('https://example.test/invite/token');
     expect(within(sheet).getByRole('link', { name: 'https://example.test/invite/token' })).toBeInTheDocument();

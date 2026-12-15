@@ -59,12 +59,13 @@ try {
   const beforeUpgrade = await pendingRows();
   await db.exec(readFileSync(new URL('../supabase/migrations/20261120000100_secure_school_invitations.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261212000300_invitation_reissue.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261215000100_verified_invitation_acceptance.sql', import.meta.url), 'utf8'));
   assert.deepEqual(await pendingRows(), beforeUpgrade);
   assert.deepEqual(await schoolHistory(), history);
 
   for (const [signature, service] of [
     ['admin_management_read(uuid,text,text,text,jsonb)', true], ['admin_management_write(uuid,text,text,text,jsonb)', true],
-    ['admin_accept_invitation(uuid,text)', true], ['admin_has_nonlegacy_school_delegation(uuid,text)', false],
+    ['admin_accept_verified_invitation(uuid,text,text)', true], ['admin_accept_invitation(uuid,text)', true], ['admin_has_nonlegacy_school_delegation(uuid,text)', false],
     ['admin_management_read_before_reissue(uuid,text,text,text,jsonb)', false],
     ['admin_management_write_before_reissue(uuid,text,text,text,jsonb)', false],
     ['admin_management_read_before_school_invitations(uuid,text,text,text,jsonb)', false],
@@ -154,6 +155,20 @@ try {
   assert.equal(queue.length, 5);
   assert.ok(queue.every(row => row.branchId === 'ans' && row.status === 'pending' && !('tokenHash' in row)));
   await denied(() => rpc("select public.admin_management_read($1,'branch','ans','pendingInvitations') result", [users.newcomer]));
+  const verified = (label, claim) => rpc('select public.admin_accept_verified_invitation($1,$2,$3) result',
+    [users.limited, digest(label), claim]);
+  await db.query('update auth.users set email=null where id=$1', [users.limited]);
+  await invite('central', 'limited', 'teacher', 'legacy-google');
+  await denied(() => accept('limited', 'legacy-google'));
+  await denied(() => verified('legacy-google', email('manager')));
+  await invite('central', 'learner', 'teacher', 'collision');
+  await denied(() => verified('collision', email('learner')));
+  assert.deepEqual(await verified('legacy-google', email('limited').toUpperCase()), { accepted: true, branchId: 'ans', roleId: 'teacher' });
+  await assert.rejects(() => verified('legacy-google', email('limited')), { code: 'P0002' });
+  assert.equal((await one('select email from auth.users where id=$1', [users.limited])).email, null);
+  await invite('central', 'limited', 'school_admin', 'legacy-admin');
+  assert.equal((await verified('legacy-admin', email('limited'))).roleId, 'school_admin');
+  assert.equal((await one("select count(*)::int n from public.role_assignments where user_id=$1 and branch_id='ans' and role_definition_id in ('teacher','school_admin')", [users.limited])).n, 2);
   console.log('School invitation delegation, outstanding grants, suspension, and RPC privileges passed in disposable PostgreSQL.');
 } finally {
   if (db) await db.close();

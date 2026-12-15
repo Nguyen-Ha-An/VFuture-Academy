@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvitationAcceptance } from '@/features/admin/components/InvitationAcceptance';
 
-const messages = { memberAdmin: { acceptInvitation: 'Accept invitation', acceptInviteDescription: 'Accept this invitation to join your school.', acceptingInvitation: 'Accepting…', invitationAccepted: 'Invitation accepted.', continueToApp: 'Go to learning', continueToAdmin: 'Go to Admin', inviteAcceptError: 'This invitation could not be accepted. Try again.', retry: 'Retry' } };
+const messages = { common: { openGrading: 'Open Teaching' }, memberAdmin: { inviteDenied: 'Wrong account', switchInviteAccount: 'Switch account', inviteUnavailable: 'Expired or already used', acceptInvitation: 'Accept invitation', acceptInviteDescription: 'Accept this invitation to join your school.', acceptingInvitation: 'Accepting…', invitationAccepted: 'Invitation accepted.', continueToApp: 'Go to learning', continueToAdmin: 'Go to Admin', inviteAcceptError: 'This invitation could not be accepted. Try again.', retry: 'Retry' } };
 const token = 'a'.repeat(43);
 function Provider({ children }: { children: React.ReactNode }) { return <NextIntlClientProvider locale="en" messages={messages}>{children}</NextIntlClientProvider>; }
 function data(value: unknown, status = 200) { return new Response(JSON.stringify({ data: value }), { status, headers: { 'Content-Type': 'application/json' } }); }
@@ -23,6 +23,22 @@ describe('InvitationAcceptance', () => {
     await user.click(screen.getByRole('button', { name: 'Accept invitation' }));
     expect(await screen.findByRole('link', { name: 'Go to Admin' })).toHaveAttribute('href', '/admin');
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/admin/invitations/accept', expect.objectContaining({ method: 'POST', body: JSON.stringify({ token }) }));
+  });
+
+  it.each([['teacher', '/grading'], ['school_admin', '/admin']])('opens the newly granted %s workspace', async (roleId, path) => {
+    vi.stubGlobal('fetch', vi.fn(async () => data({ accepted: true, branchId: 'ans', roleId })));
+    render(<Provider><InvitationAcceptance token={token} destination="/app" canAccessAdmin={false} /></Provider>);
+    await userEvent.click(screen.getByRole('button'));
+    expect(await screen.findByRole('link')).toHaveAttribute('href', path);
+  });
+
+  it.each([403, 404])('offers a recovery path after HTTP %s without resubmitting', async status => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
+    render(<Provider><InvitationAcceptance token={token} destination="/app" canAccessAdmin={false} /></Provider>);
+    await userEvent.click(screen.getByRole('button'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(status === 403 ? 'Wrong account' : 'Expired or already used');
+    expect(screen.getByRole('link')).toHaveAttribute('href', status === 403 ? '/login?next=%2Finvite%2F' + token : '/app');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('returns an expired session to login without automatically submitting the invitation', async () => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { randomBytes, createHash } from 'node:crypto';
 import { withHandler, ok, parseBody } from '@/lib/api';
-import { env } from '@/lib/env';
+import { invitationResponse } from '@/features/admin/invitation-email';
 import { getAdminContext, assertRequestScope, assertSameOrigin } from '@/features/admin/context';
 import { managementRead, managementWrite } from '@/features/admin/management';
 import { InvitationSchema } from '@/features/admin/management-schemas';
@@ -18,6 +18,5 @@ export const POST=withHandler(async request=>{
   const input=await parseBody(InvitationSchema,request);
   const token=randomBytes(32).toString('base64url');
   const invitation=await managementWrite<ManagedInvitation>(context,'invitation.create',{...input,tokenHash:createHash('sha256').update(token).digest('hex')});
-  const inviteUrl=new URL(`/invite/${token}`,env.NEXT_PUBLIC_APP_URL).toString();
-  return ok({...invitation,inviteUrl},{status:201,headers:{'Cache-Control':'private, no-store'}});
+  return ok(await invitationResponse(request, invitation, token),{status:201,headers:{'Cache-Control':'private, no-store'}});
 });

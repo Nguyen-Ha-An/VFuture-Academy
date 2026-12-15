@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/sheet";
 
 import type {
+  InvitationCreated,
   ManagementOptions,
   ManagedInvitation,
   MemberPage,
@@ -327,14 +328,14 @@ export function MembersDirectory({
     invitationActionRef.current = "create";
     setInvitationAction("create");
     try {
-      const { inviteUrl, ...invitation } = await postInvite({
+      const { inviteUrl, emailSubmitted, ...invitation } = await postInvite({
         email: String(values.get("email") ?? ""),
         branchId: String(values.get("branchId") ?? ""),
         roleId: String(values.get("roleId") ?? "") || null,
       });
       setInvitations((current) => [invitation, ...current]);
       setInviteUrl(inviteUrl);
-      setInviteStatus(t("inviteCreated"));
+      setInviteStatus(emailSubmitted ? tm("emailSubmitted") : tm("emailFallback"));
       form.reset();
     } catch {
       setInviteStatus(t("error"));
@@ -348,10 +349,10 @@ export function MembersDirectory({
     email: string;
     branchId: string;
     roleId: string | null;
-  }): Promise<ManagedInvitation & { inviteUrl: string }> {
+  }): Promise<InvitationCreated> {
     setInviteStatus("");
     setInviteUrl(null);
-    return responseData<ManagedInvitation & { inviteUrl: string }>(
+    return responseData<InvitationCreated>(
       await staffFetch(urlFor("/api/v1/admin/invitations"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -368,16 +369,16 @@ export function MembersDirectory({
     setMutationError("");
     setStatus("");
     try {
-      const result = await responseData<{ revoked: true } | (ManagedInvitation & { inviteUrl: string })>(
+      const result = await responseData<{ revoked: true } | InvitationCreated>(
         await staffFetch(urlFor(`/api/v1/admin/invitations/${encodeURIComponent(invitation.id)}/${action}`), { method: "POST" }),
       );
       // The one-time URL lives only in the open sheet, never in the list or history.
       let replacement: ManagedInvitation | undefined;
       if ("inviteUrl" in result) {
-        const { inviteUrl, ...record } = result;
+        const { inviteUrl, emailSubmitted, ...record } = result;
         replacement = record;
         setInviteUrl(inviteUrl);
-        setInviteStatus(t("inviteCreated"));
+        setInviteStatus(emailSubmitted ? tm("emailSubmitted") : tm("emailFallback"));
         setInviteOpen(true);
       } else {
         setStatus(tm("revoked"));
@@ -736,7 +737,7 @@ export function MembersDirectory({
           <SheetContent showCloseButton={!inviteUrl && invitationAction === null} closeLabel={tm("closeSheet")} className="w-full sm:max-w-md">
             <SheetHeader className="pr-12">
               <SheetTitle>{t("inviteMember")}</SheetTitle>
-              <SheetDescription>{tm("inviteDescription")}</SheetDescription>
+              <SheetDescription>{inviteUrl ? tm("linkDescription") : tm("inviteDescription")}</SheetDescription>
             </SheetHeader>
             <form onSubmit={createInvitation} className="flex min-h-0 flex-1 flex-col gap-4">
               <div className="grid gap-4 overflow-y-auto px-6">
@@ -776,6 +777,7 @@ export function MembersDirectory({
                       {inviteUrl}
                     </a>
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       className="justify-self-start"

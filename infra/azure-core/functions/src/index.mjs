@@ -1,3 +1,4 @@
+import { submitInvitation } from './invitation.mjs';
 import { acceptOtp,boundedCallback,processOtp,processStatus,processDelivery,validateEmailSecret } from './email-pipeline.mjs';
 import { otpStore,queueTransport,acsTransport } from './email-runtime.mjs';
 import { createHash } from 'node:crypto';
@@ -107,3 +108,8 @@ app.timer('costMonitor', { schedule: '0 31 1 * * *', runOnStartup: false, useMon
     } catch { await table.deleteEntity('events',key); throw new Error('cost_notification_failed'); }
   }
 } });
+
+app.http('sendInvitation', {
+  methods: ['POST'], authLevel: 'function', route: 'invitations/send',
+  handler: request => submitInvitation(request, { store, sendMail }),
+});

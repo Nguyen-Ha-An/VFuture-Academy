@@ -9,7 +9,7 @@ import { deleteStoredSession, readStoredSession, type StoredSession } from './st
 export const SESSION_COOKIE = process.env.NODE_ENV === 'production' ? '__Host-academy_session' : 'academy_session';
 export const LOGIN_COOKIE = process.env.NODE_ENV === 'production' ? '__Host-academy_login' : 'academy_login';
 export const sessionCookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' };
-export type AcademySession = { user: User; expiresAt: number };
+export type AcademySession = { verifiedGoogleEmail?: string; user: User; expiresAt: number };
 const refreshing = new Map<string, Promise<StoredSession | null>>();
 /** Cookie is only a random lookup key. Every request checks server-side expiry/revocation. */
 export async function getAzureSession(): Promise<AcademySession | null> {
@@ -25,7 +25,7 @@ export async function getAzureSession(): Promise<AcademySession | null> {
   }
   if (!session) return null;
   const google = sessionGoogleCredential(hash,session);
-  return { user: google ? { ...session.user,email:google.email,user_metadata:{...session.user.user_metadata,...(google.displayName?{full_name:google.displayName}:{})} } : session.user, expiresAt:session.expiresAt };
+  return { ...(google ? { verifiedGoogleEmail: google.email } : {}), user: google ? { ...session.user,email:google.email,user_metadata:{...session.user.user_metadata,...(google.displayName?{full_name:google.displayName}:{})} } : session.user, expiresAt:session.expiresAt };
 }
 export async function getAzureUser(): Promise<User | null> { return (await getAzureSession())?.user || null; }
 export async function revokeAzureSession() {

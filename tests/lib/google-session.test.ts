@@ -41,6 +41,7 @@ describe('Google session continuity',()=>{
  });
  it('returns verified Google email for a legacy actor whose database email is null',async()=>{
   const stored={...row(),tokenExpiresAt:Date.now()/1000+3600};mocks.read.mockResolvedValue(stored);
+  expect((await getAzureSession())?.verifiedGoogleEmail).toBe('verified@example.com');
   expect((await getAzureSession())?.user).toMatchObject({id:stored.user.id,email:'verified@example.com',user_metadata:{full_name:'Verified Learner'}});
  });
  it('attempts local session deletion even when reading its protocol fails',async()=>{
