@@ -142,6 +142,7 @@ describe('applyMigrations', () => {
       '20261212000500_staff_reports.sql',
       '20261213000100_student_profile_update.sql',
       '20261215000100_verified_invitation_acceptance.sql',
+      '20261215000200_invitation_lookup_indexes.sql',
     ];
     const files = migrationFiles(migrationsDir);
     const prefixes = files.map((filename) => filename.split('_')[0]);

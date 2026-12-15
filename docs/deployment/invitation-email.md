@@ -11,3 +11,7 @@ With authorized disposable inboxes, create a teacher invitation and a school adm
 Before deploying the web route, apply migration 76 (20261215000100_verified_invitation_acceptance.sql) after confirming the deployed ledger through 75. Use the Azure-transformed SQL on Azure. Check service-only execute grants and refresh the PostgREST schema cache. The earlier two-argument service function remains available for web rollback.
 
 Test a mapped Google account with a missing stored address using the verified session address. Check that its UUID and stored address remain unchanged. Reject a different session address and any address already bound to another Academy account. After acceptance, confirm Teaching or Admin opens with the assigned school permissions and that a second redemption fails.
+
+## Lookup indexes
+
+Apply 77 (`20261215000200_invitation_lookup_indexes.sql`) after 76 in the same Azure release transaction. The transformed email index targets `academy_identity.users`. The two pending-list indexes exclude accepted and revoked invitations. Check existing index definitions, table sizes, backup coverage and lock availability before applying. Use a short lock timeout and abort the transaction on contention. Check both service-only RPCs and all three valid indexes before web promotion. The indexes are compatible with web rollback.

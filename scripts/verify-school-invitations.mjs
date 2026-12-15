@@ -60,6 +60,13 @@ try {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261120000100_secure_school_invitations.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261212000300_invitation_reissue.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261215000100_verified_invitation_acceptance.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261215000200_invitation_lookup_indexes.sql', import.meta.url), 'utf8'));
+  const indexes = await db.query(`select indexname from pg_indexes where
+    (schemaname='auth' and tablename='users' and indexname='academy_invitation_email_lookup' and indexdef like '%lower(email)%')
+    or (schemaname='public' and tablename='admin_invitations' and indexname in
+      ('admin_invitations_pending_expiry','admin_invitations_school_pending_expiry')
+      and indexdef like '%accepted_at IS NULL%revoked_at IS NULL%')`);
+  assert.equal(indexes.rows.length, 3);
   assert.deepEqual(await pendingRows(), beforeUpgrade);
   assert.deepEqual(await schoolHistory(), history);
 
