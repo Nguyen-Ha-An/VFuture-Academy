@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { IdSchema, LocaleSchema, resolveL10nString, type L10nString, type Locale } from '@/content-engine';
 import { assignmentAction } from '@/features/submissions/assignment-action';
 import { assertEnrollmentMembershipAccess, enrollmentBranch, membershipEligibleEnrollments } from '@/features/learning/membership-access';
-import { databaseFailure, oneRecord, outlineItems, recordOf, recordsOf, type LearnerDatabase, type LearnerQuery } from '@/features/learning/shared';
+import { batched, pages } from '@/features/learning/paging';
+import { oneRecord, outlineItems, recordOf, type LearnerDatabase, type LearnerQuery } from '@/features/learning/shared';
 import type { Actor } from '@/lib/permissions';
 import { routes } from '@/lib/routes';
 import { supabaseService } from '@/lib/supabase/server';
@@ -42,31 +43,6 @@ function href(courseId: string, itemId: string, blockId: string | null): string 
 }
 
 export type ActionTask = CourseTask & { actionable: boolean; startedAt?: string; closeAt?: string; openAt?: string };
-
-const PAGE_SIZE = 500;
-type PagedQuery = LearnerQuery & { range(from: number, to: number): LearnerQuery };
-
-/** Always page in a stable order. Batching must not silently drop another course at a PostgREST row limit. */
-async function pages(build: () => LearnerQuery, failure: string) {
-  const rows: Row[] = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const result = await (build() as PagedQuery).range(offset, offset + PAGE_SIZE - 1);
-    databaseFailure(result.error, failure);
-    const page = recordsOf(result.data);
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) return rows;
-  }
-}
-
-async function batched(ids: string[], build: (subset: string[]) => LearnerQuery, failure: string) {
-  const rows: Row[] = [];
-  // Bound encoded IN lists for both UUID pins and authored course IDs.
-  for (let offset = 0; offset < ids.length; offset += 32) {
-    const subset = ids.slice(offset, offset + 32);
-    rows.push(...await pages(() => build(subset), failure));
-  }
-  return rows;
-}
 
 function matching(query: LearnerQuery, column: string, ids: string[]) {
   return ids.length === 1 ? query.eq(column, ids[0]) : query.in(column, ids);
@@ -126,10 +102,15 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
       && ['active', 'completed'].includes(String(row.status)) && (!courseId || row.course_id === courseId));
   });
 
-  function contexts(actor: Actor, query: Query, history = false) {
-    return loadContexts(actor, query.courseId, query.locale ?? 'vi', history);
+  function contexts(actor: Actor, query: Query) {
+    return loadContexts(actor, query.courseId, query.locale ?? 'vi');
   }
-  const loadContexts = cache(async (actor: Actor, courseId: string | undefined, locale: Locale, history: boolean): Promise<Context[]> => {
+  const loadContexts = cache(async (actor: Actor, courseId: string | undefined, locale: Locale) => {
+    const { pins, byCourse } = await coursePins(actor, courseId, false);
+    return loadOutlines(pins, byCourse, locale, false);
+  });
+
+  async function coursePins(actor: Actor, courseId: string | undefined, history: boolean) {
     let enrollments = await enrollmentsFor(actor.userId, courseId);
     // Results use the branch recorded on each attempt, never the current enrollment's branch.
     if (!history) {
@@ -147,6 +128,10 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
         pins.set(version.id, version.course_id);
       }
     }
+    return { pins, byCourse };
+  }
+
+  async function loadOutlines(pins: Map<string, string>, byCourse: Map<string, Row>, locale: Locale, history: boolean): Promise<Context[]> {
     const outlines = await batched([...pins.keys()], ids => database.from('course_version_outline')
       .select('version_id,course_id,outline,meta,default_language').in('version_id', ids).order('version_id'),
       'Course outlines could not be loaded');
@@ -159,7 +144,7 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
       output.push({ enrollment, outline, courseId, versionId, branchId: history ? null : enrollmentBranch(enrollment), locale });
     }
     return output;
-  });
+  }
 
   async function itemsFor(versions: string[]) {
     const rows = await batched(versions, ids => database.from('course_version_items')
@@ -258,21 +243,25 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
 
   async function results(actor: Actor, query: Query = {}): Promise<CourseResult[]> {
     const output: CourseResult[] = [];
-    const list = await contexts(actor, query, true);
-    const versions = list.map(context => context.versionId);
+    const { pins, byCourse } = await coursePins(actor, query.courseId, true);
+    const versions = [...pins.keys()];
     const scope = 'branch_id,branch_scope_known,submitted_at,';
     const [assignments, exams, quizzes] = await Promise.all([
       attempts(actor, versions, 'assignment_submissions', scope + 'block_id,grades(released,decision,total_points,max_points,passed,graded_at)'),
-      attempts(actor, versions, 'exam_attempts', scope + 'status,points,max_points,percent,result_available_at,released_at,grading_snapshot'),
+      attempts(actor, versions, 'exam_attempts', scope + 'status,points,max_points,percent,result_available_at,released_at,show_score:grading_snapshot->exam->review->>showScore'),
       attempts(actor, versions, 'quiz_attempts', scope + 'quiz_id,points,max_points,percent,passed'),
     ]);
     const owned = [...assignments.values(), ...exams.values(), ...quizzes.values()].flat();
-    const [eligible, items] = await Promise.all([
-      membershipEligibleEnrollments(actor, owned, database),
-      // A quiz uses the original outline. Only recorded assignments and exams need their item definitions.
-      itemsFor(versions.filter(version => assignments.has(version) || exams.has(version))),
-    ]);
+    const eligible = await membershipEligibleEnrollments(actor, owned, database);
     const allowed = new Set(eligible);
+    // Read original outlines only for versions with a record this learner may access.
+    // Keep the enrollment-derived order and never accept new pins from the attempt rows.
+    const recorded = new Set(eligible.map(row => row.course_version_id));
+    const visiblePins = new Map([...pins].filter(([id]) => recorded.has(id)));
+    const [list, items] = await Promise.all([
+      loadOutlines(visiblePins, byCourse, query.locale ?? 'vi', true),
+      itemsFor([...visiblePins.keys()].filter(version => assignments.has(version) || exams.has(version))),
+    ]);
     for (const context of list) {
       const allTargets = targets(context, items.get(context.versionId) ?? []);
       const byTarget = new Map(allTargets.map((target) => [targetKey(target), target]));
@@ -284,8 +273,7 @@ export function createCourseworkReadService(database: LearnerDatabase, now: () =
       }
       for (const row of exams.get(context.versionId) ?? []) {
         const target = byTarget.get(key(row.item_id, null));
-        const settings = recordOf(recordOf(row.grading_snapshot)?.exam);
-        const showScore = recordOf(settings?.review)?.showScore;
+        const showScore = row.show_score;
         const available = row.status === 'graded' && (timestamp(row.result_available_at) !== null
           || showScore === 'immediately' || (showScore === 'on_release' && timestamp(row.released_at) !== null));
         if (!target || target.kind !== 'exam' || !available || !allowed.has(row)) continue;

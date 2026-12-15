@@ -107,6 +107,15 @@ describe('Supabase session middleware', () => {
     expect(response.cookies.get('locale')).toBeUndefined();
   });
 
+  it.each(['/invite/', '/login?next=%2Finvite%2F'])('keeps invitation return links private on %s', async prefix => {
+    vi.stubEnv('ACADEMY_BACKEND', 'azure');
+    vi.stubEnv('NEXT_PUBLIC_ACADEMY_BACKEND', 'azure');
+    const response = await middleware(new NextRequest('https://academy.example' + prefix + 'a'.repeat(43)));
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    expect(response.headers.get('X-Robots-Tag')).toContain('noindex');
+  });
+
   it('overwrites an untrusted requested-path header with the real path and query', async () => {
     mocks.createServerClient.mockReturnValue({ auth: { getUser: mocks.getUser } });
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });

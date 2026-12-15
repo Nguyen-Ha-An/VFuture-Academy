@@ -22,6 +22,11 @@ export class QueryStub implements PromiseLike<StubResult> {
     return this;
   }
 
+  lte(column: string, value: unknown) {
+    this.operations.push(['lte', column, value]);
+    return this;
+  }
+
   lt(column: string, value: unknown) {
     this.operations.push(['lt', column, value]);
     return this;

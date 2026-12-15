@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { decryptRefreshToken, hashToken, readIdentitySessionConfiguration } from './oidc';
 import { decodeGoogleRefresh, GOOGLE_REFRESH_PREFIX } from './google';
@@ -11,22 +12,27 @@ export const LOGIN_COOKIE = process.env.NODE_ENV === 'production' ? '__Host-acad
 export const sessionCookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' };
 export type AcademySession = { verifiedGoogleEmail?: string; user: User; expiresAt: number };
 const refreshing = new Map<string, Promise<StoredSession | null>>();
-/** Cookie is only a random lookup key. Every request checks server-side expiry/revocation. */
-export async function getAzureSession(): Promise<AcademySession | null> {
+function validSession(session: StoredSession | null): session is StoredSession {
+  return session !== null && Number.isFinite(session.expiresAt)
+    && Number.isFinite(session.tokenExpiresAt) && session.expiresAt > Date.now() / 1000;
+}
+
+/** Share the lookup only within one server render. Route handlers and logout read live state. */
+export const getAzureSession = cache(async function getAzureSession(): Promise<AcademySession | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const hash = hashToken(token);
   let session = await readStoredSession(hash);
-  if (!session || session.expiresAt <= Date.now() / 1000) return null;
+  if (!validSession(session)) return null;
   if (session.tokenExpiresAt <= Date.now() / 1000 + 60) {
     let pending = refreshing.get(hash);
     if (!pending) { pending = refreshAzureSession(hash, session); refreshing.set(hash, pending); }
     try { session = await pending; } finally { if (refreshing.get(hash) === pending) refreshing.delete(hash); }
   }
-  if (!session) return null;
+  if (!validSession(session) || session.tokenExpiresAt <= Date.now() / 1000) return null;
   const google = sessionGoogleCredential(hash,session);
   return { ...(google ? { verifiedGoogleEmail: google.email } : {}), user: google ? { ...session.user,email:google.email,user_metadata:{...session.user.user_metadata,...(google.displayName?{full_name:google.displayName}:{})} } : session.user, expiresAt:session.expiresAt };
-}
+});
 export async function getAzureUser(): Promise<User | null> { return (await getAzureSession())?.user || null; }
 export async function revokeAzureSession() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;

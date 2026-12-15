@@ -15,7 +15,7 @@ export const GET=withHandler(async request=>{
 });
 export const POST=withHandler(async request=>{
   assertSameOrigin(request);const context=await getAdminContext();assertRequestScope(context,request);
-  const input=await parseBody(InvitationSchema,request);
+  const input=await parseBody(InvitationSchema,request,{maxBytes:4096});
   const token=randomBytes(32).toString('base64url');
   const invitation=await managementWrite<ManagedInvitation>(context,'invitation.create',{...input,tokenHash:createHash('sha256').update(token).digest('hex')});
   return ok(await invitationResponse(request, invitation, token),{status:201,headers:{'Cache-Control':'private, no-store'}});

@@ -138,21 +138,40 @@ describe('learner coursework read models', () => {
   it('shows recorded scores only under assignment release and exam result-availability or pinned legacy policy', async () => {
     const exam = (id: string, overrides = {}) => ({ id, item_id: 'exam-a', status: 'graded', points: 8, max_points: 10, percent: 80,
       submitted_at: '2026-11-04T00:00:00Z', result_available_at: null, released_at: null,
-      grading_snapshot: { exam: { review: { showScore: 'never' } }, questions: { secret: 'answer-key' } }, ...overrides });
+      show_score: 'never', ...overrides });
     const db = database({ assignment_submissions: [successful([
       { id: 'draft', item_id: 'assignment-a', block_id: null, grades: { released: false, total_points: 10, max_points: 10 } },
       { id: 'released', item_id: 'lesson-a', block_id: 'embedded-a', grades: { released: true, total_points: '7', max_points: '10', passed: false, decision: 'changes_requested', graded_at: '2026-11-04T12:00:00Z' } },
     ])], exam_attempts: [successful([
       exam('hidden'), exam('pending', { status: 'pending_manual', released_at: '2026-11-04T12:00:00Z' }),
       exam('completed', { result_available_at: '2026-11-04T12:00:00Z' }),
-      exam('legacy-visible', { grading_snapshot: { exam: { review: { showScore: 'on_release' } } }, released_at: '2026-11-04T12:00:00Z' }),
-      exam('legacy-immediate', { grading_snapshot: { exam: { review: { showScore: 'immediately' } } } }),
+      exam('legacy-visible', { show_score: 'on_release', released_at: '2026-11-04T12:00:00Z' }),
+      exam('legacy-immediate', { show_score: 'immediately' }),
     ])], quiz_attempts: [successful([{ id: 'quiz-score', item_id: 'lesson-a', quiz_id: 'quiz-a', points: 4, max_points: 5, percent: 80, passed: true, submitted_at: '2026-11-04T11:00:00Z' }])] });
     const results = await createCourseworkReadService(db).results(actor);
     expect(results.map((result) => result.id).sort()).toEqual(['completed', 'legacy-immediate', 'legacy-visible', 'quiz-score', 'released']);
     expect(results.find((result) => result.id === 'released')).toMatchObject({ points: 7, maxPoints: 10, percent: null, blockId: 'embedded-a', passed: false });
+    const select = db.queriesFor('exam_attempts')[0].operations[0][1] as string;
+    expect(select.split(',')).toContain('show_score:grading_snapshot->exam->review->>showScore');
+    expect(select.split(',')).not.toContain('grading_snapshot');
     expect(JSON.stringify(results)).not.toContain('answer-key');
     expect(results.every((result) => !('grading' in result) && !('grading_snapshot' in result))).toBe(true);
+  });
+
+  it('avoids outline and item reads for unrecorded and suspended history', async () => {
+    const db = database({ exam_attempts: [successful([{ id: 'hidden', branch_id: 'school-b', branch_scope_known: true }])] });
+    expect(await createCourseworkReadService(db).results(actor)).toEqual([]);
+    expect(db.queriesFor('course_version_outline')).toHaveLength(0);
+    expect(db.queriesFor('course_version_items')).toHaveLength(0);
+  });
+
+  it('restricts outline reads to the recorded version among many revisions', async () => {
+    const db = database({ course_versions: [successful(['old', 'pinned-v1', 'new'].map(id => ({ id, course_id: 'course-a' })))],
+      quiz_attempts: [successful([{ id: 'quiz', item_id: 'lesson-a', quiz_id: 'quiz-a', points: 1, max_points: 1,
+        submitted_at: '2026-11-04T11:00:00Z' }])] });
+    expect(await createCourseworkReadService(db).results(actor)).toHaveLength(1);
+    expect(db.queriesFor('course_version_outline')[0].operations).toContainEqual(['in', 'version_id', ['pinned-v1']]);
+    expect(db.queriesFor('course_version_items')).toHaveLength(0);
   });
 
   it('scopes announcements by enrollment school/course and excludes future publications', async () => {

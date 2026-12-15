@@ -80,6 +80,8 @@ describe('error reporting', () => {
   });
 
   it.each([
+    ['/invite/' + 'Z'.repeat(43), 'Z'.repeat(43)],
+    ['/login?next=%2Finvite%2F' + 'a'.repeat(43), 'a'.repeat(43)],
     ['Authorization: Bearer test-access-token', 'test-access-token'],
     ['Authorization=Basic dGVzdDpwYXNzd29yZA==', 'dGVzdDpwYXNzd29yZA=='],
     ['Connection failed: postgresql://test-user:test-password@db.example.test/app', 'test-password'],

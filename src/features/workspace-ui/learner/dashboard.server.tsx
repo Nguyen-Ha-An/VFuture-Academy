@@ -7,7 +7,8 @@ import { recentCertificate } from '@/features/learner/summary';
 import { cache, Suspense } from 'react';
 
 import { type Locale } from '@/content-engine';
-import { getCourse, type listCatalog } from '@/features/catalog/service';
+import { localizedOutline } from '@/features/catalog/outline';
+import { getCourse, type listCatalog, type listMyCourses } from '@/features/catalog/service';
 import type { LearnerHomeSummary, LearningTarget } from '@/features/learner/summary';
 import type { Actor } from '@/lib/permissions';
 import { routes } from '@/lib/routes';
@@ -18,8 +19,12 @@ import { LearnerDashboardView, TodayAnnouncements, TodayResults, TodayCertificat
 import { dashboardTasks, dashboardResults, dashboardAnnouncements } from './canvas-read.server';
 import { type BenchCourseRow, type BenchProgress, type DashboardResume, type LearnerDashboardData } from './model';
 
-type CatalogCourse = Awaited<ReturnType<typeof listCatalog>>[number];
-type CourseDetail = Awaited<ReturnType<typeof getCourse>>;
+type CatalogCourse = Awaited<ReturnType<typeof listCatalog>>[number] | Awaited<ReturnType<typeof listMyCourses>>[number];
+type CourseOverview = Awaited<ReturnType<typeof getCourse>>;
+type CourseDetail = Pick<CourseOverview, 'id' | 'outline'> & {
+  enrollment: { enrolledAt: unknown } | null;
+  progress: Pick<CourseOverview['progress'], 'completedItems' | 'totalItems'>;
+};
 type OutlineItem = CourseDetail['outline']['modules'][number]['items'][number];
 
 const COMPLETION_STRIP_MS = 7 * 86_400_000;
@@ -33,15 +38,25 @@ const activityFor = cache(async (userId: string) => {
   });
 });
 
-/**
- * Course outlines and progress for the resume strip and the active-courses sheet. This reuses
- * the course overview loader for at most four courses; one failing course only loses its bar.
- */
-async function courseDetails(actor: Actor, courseIds: string[], locale: Locale) {
-  const results = await Promise.allSettled(courseIds.map(id => getCourse(actor, id, locale)));
+// The dashboard needs only item positions and progress counts. The full course
+// loader remains the fallback for a missing pin, failed fact read or older summary.
+async function courseDetails(actor: Actor, courseIds: string[], locale: Locale, catalog: Map<string, CatalogCourse>,
+  progress: LearnerHomeSummary['progressByVersion']) {
+  const results = await Promise.allSettled(courseIds.map(async (id): Promise<CourseDetail> => {
+    const course = catalog.get(id);
+    if (progress && course && 'outline' in course && course.enrollment.status === 'active'
+      && course.enrollment.courseVersionId === course.versionId) {
+      const counts = progress.get(course.enrollment.courseVersionId);
+      if (counts?.courseId === id) {
+        return { id, enrollment: course.enrollment, progress: counts,
+          outline: localizedOutline(course.outline, locale, course.defaultLocale, {}) };
+      }
+    }
+    return getCourse(actor, id, locale);
+  }));
   return new Map(courseIds.map((id, index) => {
     const result = results[index];
-    if (result.status === 'rejected') console.error('[learner bench] course progress unavailable', id, result.reason);
+    if (result.status === 'rejected') console.error('[learner bench] course progress unavailable', id);
     return [id, result.status === 'fulfilled' ? result.value : null] as const;
   }));
 }
@@ -82,7 +97,7 @@ export async function buildDashboardData({ actor, locale, summary, catalog, name
     itemTitle: action.title, attemptId: action.attemptId,
   } : items ? null : summary.continueLearning ?? summary.nextRequired;
   const ids = [...new Set([...(target ? [target.courseId] : []), ...active.map(course => course.id)])];
-  const details = ids.length ? await courseDetails(actor, ids, locale) : new Map<string, CourseDetail | null>();
+  const details = ids.length ? await courseDetails(actor, ids, locale, byId, items ? summary.progressByVersion : undefined) : new Map<string, CourseDetail | null>();
   const partOf = (courseId: string) => coursePartLabel(byId.get(courseId) ?? {});
   const code = (item: OutlineItem, moduleIndex: number, itemIndex: number) => item.type === 'lesson' ? `L${moduleIndex + 1}.${itemIndex + 1}` : t(item.type === 'exam' ? 'nextExam' : 'nextAssignment');
 

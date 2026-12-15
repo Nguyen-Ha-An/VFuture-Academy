@@ -97,11 +97,21 @@ export function ContentWorkflowPanel(props: ContentWorkflowPanelProps) {
   useEffect(() => { void reload(); return () => controller.current?.abort(); }, [reload, refreshKey]);
   useEffect(() => {
     if (workflow?.activeReview?.status !== 'pending') return;
-    const refresh = () => void reload();
+    let pending = false;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || pending || busy) return;
+      pending = true;
+      void reload().finally(() => { pending = false; });
+    };
     const timer = window.setInterval(refresh, 30_000);
     window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [reload, workflow?.activeReview?.status]);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [busy, reload, workflow?.activeReview?.status]);
 
   async function submit() {
     if (!workflow || busy || !workflow.actions.requestReview) return;

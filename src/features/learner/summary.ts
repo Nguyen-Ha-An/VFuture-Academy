@@ -2,7 +2,8 @@ import 'server-only';
 
 import { resolveL10nString, type L10nString, type Locale } from '@/content-engine';
 import { listCertificateRecords, type CertificateDatabase } from '@/features/certificates/service';
-import { loadAudienceBranchId } from '@/features/learning/shared';
+import { completionFromRecords, itemIsComplete, loadAudienceBranchId, outlineItems } from '@/features/learning/shared';
+import { batched } from '@/features/learning/paging';
 import { membershipEligibleEnrollments } from '@/features/learning/membership-access';
 import {
   createOpportunityService,
@@ -40,6 +41,8 @@ export type LearnerRewards = {
 
 export type LearnerHomeSummary = {
   actionItems?: ActionItem[];
+  /** Server-only counts keyed by the authorized enrollment version. */
+  progressByVersion?: Map<string, { courseId: string; completedItems: number; totalItems: number }>;
   rewards: { profile: Pick<LearnerRewards['profile'], 'displayName' | 'handle'>; certificates: LearnerRewards['certificates'] };
   continueLearning: LearningTarget | null;
   nextRequired: LearningTarget | null;
@@ -278,20 +281,19 @@ export async function readLearnerHome(
   const renderLocales = [...new Set<Locale>([locale, ...outlines.map((outline) => outline.defaultLocale)])];
   const emptyResult = { data: [], error: null };
 
-  const [lessonsResult, examsResult, assignmentsResult, activityResult, rendersResult, activeAttemptsResult] = await Promise.all([
-    activeVersionIds.length > 0 ? database.from('lesson_progress')
-      .select('course_version_id,item_id,status,started_at,completed_at')
-      .eq('user_id', actor.userId)
-      .in('course_version_id', activeVersionIds) : Promise.resolve(emptyResult),
-    activeVersionIds.length > 0 ? database.from('exam_grades')
-      .select('course_version_id,item_id,passed')
-      .eq('user_id', actor.userId)
-      .in('course_version_id', activeVersionIds) : Promise.resolve(emptyResult),
-    database.from('assignment_submissions')
-      .select('id,course_version_id,item_id,block_id,status,submitted_at,grades(decision,released,feedback,graded_at)')
-      .eq('user_id', actor.userId)
-      .in('course_version_id', versionIds)
-      .order('submitted_at', { ascending: false }),
+  // Page shared facts in a stable order so a busy course cannot truncate another course's bar.
+  const lessonsRead = batched(activeVersionIds, ids => database.from('lesson_progress')
+    .select('course_version_id,item_id,status').eq('user_id', actor.userId)
+    .in('course_version_id', ids).order('course_version_id').order('item_id'), 'Learning progress unavailable');
+  const examsRead = batched(activeVersionIds, ids => database.from('exam_grades')
+    .select('course_version_id,item_id,passed').eq('user_id', actor.userId)
+    .in('course_version_id', ids).order('course_version_id').order('item_id'), 'Exam grades unavailable');
+  const assignmentsRead = batched(versionIds, ids => database.from('assignment_submissions')
+    .select('id,course_version_id,item_id,block_id,status,submitted_at,grades(decision,released,feedback,graded_at)')
+    .eq('user_id', actor.userId).in('course_version_id', ids)
+    .order('submitted_at', { ascending: false }).order('id'), 'Assignment progress unavailable');
+  const [lessons, examRows, assignmentRows, activityResult, rendersResult, activeAttemptsResult] = await Promise.all([
+    lessonsRead, examsRead.catch(() => null), assignmentsRead.catch(() => null),
     activeVersionIds.length > 0 ? database.from('activity_state')
       .select('course_version_id,item_id,updated_at')
       .eq('user_id', actor.userId)
@@ -313,10 +315,26 @@ export async function readLearnerHome(
       .order('started_at', { ascending: false })
       .order('id', { ascending: false }) : Promise.resolve(emptyResult),
   ]);
-  databaseFailure(lessonsResult.error, 'Learning progress unavailable');
-  const lessons = recordsOf(lessonsResult.data);
-  const exams = examsResult.error ? [] : recordsOf(examsResult.data);
-  const assignments = assignmentsResult.error ? [] : recordsOf(assignmentsResult.data);
+  const exams = examRows ?? [];
+  const assignments = assignmentRows ?? [];
+  // A failed optional read falls back to the individual course loader. Never present
+  // missing evidence as a zero or reuse another enrollment's completion facts.
+  const progressByVersion: LearnerHomeSummary['progressByVersion'] = courses && examRows && assignmentRows
+    ? new Map() : undefined;
+  if (courses && progressByVersion) {
+    const byVersion = (rows: Record<string, unknown>[]) => Map.groupBy(rows, row => row.course_version_id);
+    const lessonGroups = byVersion(lessons), examGroups = byVersion(exams), assignmentGroups = byVersion(assignments);
+    for (const course of courses) {
+      const version = course.enrollment.courseVersionId;
+      if (course.enrollment.status !== 'active' || course.versionId !== version) continue;
+      const items = outlineItems(course.outline);
+      // Quiz scores affect course certification, never the item counts shown here.
+      const { facts } = completionFromRecords(items, lessonGroups.get(version) ?? [],
+        examGroups.get(version) ?? [], assignmentGroups.get(version) ?? [], []);
+      progressByVersion.set(version, { courseId: course.id, totalItems: items.length,
+        completedItems: items.filter(item => itemIsComplete(item, facts)).length });
+    }
+  }
   const complete = (target: (typeof targets)[number]) => {
     if (target.kind === 'lesson') return lessons.some((row) => row.course_version_id === target.versionId && row.item_id === target.itemId && row.status === 'completed');
     if (target.kind === 'exam') return exams.some((row) => row.course_version_id === target.versionId && row.item_id === target.itemId && row.passed === true)
@@ -390,6 +408,7 @@ export async function readLearnerHome(
   });
   return {
     actionItems,
+    ...(progressByVersion ? { progressByVersion } : {}),
     rewards,
     continueLearning: activeExamResume ?? (recentTarget ? strip(recentTarget) : nextRequiredTarget ? strip(nextRequiredTarget) : null),
     nextRequired: nextRequiredTarget ? strip(nextRequiredTarget) : null,
@@ -442,15 +461,18 @@ export async function recentLessonActivity(actor: Actor, versionId: string) {
 }
 
 export async function recentCertificate(actor: Actor, locale: Locale, now: Date) {
-  const database = supabaseService() as unknown as LearnerDatabase;
-  const records = await listCertificateRecords(database as unknown as Pick<CertificateDatabase, 'from'>, actor.userId);
-  const newest = records.filter(entry => {
-    const age = now.getTime() - Date.parse(entry.issuedAt);
-    return age >= 0 && age <= 7 * 86_400_000;
-  }).sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))[0];
-  if (!newest) return null;
+  const database = supabaseService();
+  const { data, error } = await database.from('certificates')
+    .select('course_id,course_version_id')
+    .eq('user_id', actor.userId)
+    .gte('issued_at', new Date(now.getTime() - 7 * 86_400_000).toISOString())
+    .lte('issued_at', now.toISOString())
+    .order('issued_at', { ascending: false }).order('id').limit(1).maybeSingle();
+  databaseFailure(error, 'Recent certificate unavailable');
+  const newest = recordOf(data);
+  if (typeof newest?.course_id !== 'string' || typeof newest.course_version_id !== 'string') return null;
   const result = await database.from('course_version_outline').select('meta,default_language')
-    .eq('version_id', newest.courseVersionId).eq('course_id', newest.courseId).maybeSingle();
+    .eq('version_id', newest.course_version_id).eq('course_id', newest.course_id).maybeSingle();
   const row = recordOf(result.data);
-  return { id: newest.courseId, title: titleOf(recordOf(row?.meta)?.title, locale, row?.default_language === 'en' ? 'en' : 'vi') };
+  return { id: newest.course_id, title: titleOf(recordOf(row?.meta)?.title, locale, row?.default_language === 'en' ? 'en' : 'vi') };
 }

@@ -17,6 +17,8 @@ const URL_CREDENTIALS = /\b([a-z][a-z\d+.-]*:\/\/)[^\s/@]+@/gi;
 
 function redactString(value: string) {
   return value
+    // Also cover login return paths encoded in query parameters.
+    .replace(/((?:\/|%2f)invite(?:\/|%2f))[a-z0-9_-]{43}/gi, '$1[REDACTED]')
     .replace(URL_CREDENTIALS, '$1[REDACTED]@')
     .replace(AUTHORIZATION_VALUE, '$1[REDACTED]')
     .replace(SENSITIVE_ASSIGNMENT, '$1$2[REDACTED]');

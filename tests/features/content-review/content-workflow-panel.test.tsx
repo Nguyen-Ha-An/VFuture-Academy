@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +66,8 @@ const pendingWorkflow = {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -170,6 +172,25 @@ describe("ContentWorkflowPanel", () => {
     expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toEqual({
       expectedRevision: "revision-8",
     });
+  });
+
+  it("skips hidden polls and coalesces return-to-tab events while a review is pending", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    fetchMock.mockImplementation(() => response(pendingWorkflow));
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => { render(panel({ contentType: "bank_question", contentId: "question-1" })); });
+    visibility.mockReturnValue("hidden");
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("locks a pending review and withdraw restores editing", async () => {

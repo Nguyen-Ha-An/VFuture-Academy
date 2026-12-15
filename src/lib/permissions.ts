@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { isAuthSessionMissingError } from '@supabase/supabase-js';
+import { cache } from 'react';
 import { ApiError } from '@/lib/api';
 import { supabaseService, supabaseUser } from '@/lib/supabase/server';
 import {
@@ -173,7 +174,7 @@ export function hasAnyStudioPermission(actor: Actor): boolean {
 }
 
 /** Resolves signed-in identity, account status, memberships and persisted roles. */
-export async function getActor(): Promise<Actor | null> {
+export const getActor = cache(async function getActor(): Promise<Actor | null> {
   let user: { id: string } | null;
   try {
     const client = await supabaseUser();
@@ -187,7 +188,7 @@ export async function getActor(): Promise<Actor | null> {
 
   if (!user) return null;
   return getActorForUserId(user.id, supabaseService());
-}
+});
 
 export function requirePermission(permission: BranchScopedPermission, scope: BranchScope | Scope): Promise<Actor>;
 export function requirePermission(permission: UnscopedPermission, scope?: ScopeInput): Promise<Actor>;

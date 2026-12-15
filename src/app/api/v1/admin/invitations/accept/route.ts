@@ -9,6 +9,7 @@ import { managementDatabaseError } from '@/features/admin/management';
 
 export const POST = withHandler(async request => {
   assertSameOrigin(request);
+  const { token } = await parseBody(z.object({ token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) }).strict(), request, { maxBytes: 1024 });
   const actor = await getActor();
   if (!actor) throw new ApiError(401, 'UNAUTHENTICATED', 'Authentication required');
   let googleEmail: string | null = null;
@@ -17,7 +18,6 @@ export const POST = withHandler(async request => {
     if (session?.user.id !== actor.userId) throw new ApiError(401, 'UNAUTHENTICATED', 'Authentication required');
     googleEmail = session.verifiedGoogleEmail ?? null;
   }
-  const { token } = await parseBody(z.object({ token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) }).strict(), request);
   const { data, error } = await supabaseService().rpc('admin_accept_verified_invitation', {
     p_user_id: actor.userId,
     p_token_hash: createHash('sha256').update(token).digest('hex'),

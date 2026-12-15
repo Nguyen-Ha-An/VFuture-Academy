@@ -26,6 +26,13 @@ describe('Azure server session boundary', () => {
     mocks.read.mockResolvedValue({ provider: 'external-id', user, expiresAt: Date.now() / 1000 - 1, tokenExpiresAt: Date.now() / 1000 + 900 });
     expect(await getAzureSession()).toBeNull();
   });
+  it.each(['expiresAt', 'tokenExpiresAt'])('rejects a malformed stored %s before refresh or access', async field => {
+    mocks.cookies.mockResolvedValue({ get: () => ({ value: 'a'.repeat(43) }) });
+    mocks.read.mockResolvedValue({ user: { id: 'actor' }, expiresAt: Date.now() / 1000 + 900,
+      tokenExpiresAt: Date.now() / 1000 + 600, [field]: Number.NaN });
+    expect(await getAzureSession()).toBeNull();
+    expect(mocks.claim).not.toHaveBeenCalled();
+  });
   it.each([-1, 0, 1])('enforces the stored absolute thirty-day expiry at offset %s seconds', async (offset) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const login = Date.UTC(2026, 10, 6) / 1000;

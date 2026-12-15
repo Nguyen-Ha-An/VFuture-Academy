@@ -26,6 +26,12 @@ it('uses only the authenticated session and hashed token, returning the newly gr
   });
   expect((await response.json()).data.roleId).toBe('teacher');
 });
+it('rejects oversized or malformed submissions before any session or mutation work', async () => {
+  expect((await accept({ token: 'a'.repeat(2048) })).status).toBe(413);
+  expect((await accept({ token: 'a'.repeat(42) })).status).toBe(400);
+  expect(mocks.session).not.toHaveBeenCalled();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
 it('never promotes profile email to verified Google evidence', async () => {
   mocks.session.mockResolvedValue({ user: { id: 'actor', email: 'profile@example.test' } });
   await accept();

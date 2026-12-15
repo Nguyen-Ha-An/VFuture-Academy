@@ -2,11 +2,10 @@ import 'server-only';
 
 import {
   evaluateCompletion,
-  resolveL10nString,
-  type L10nString,
   type Locale,
   type MediaRef,
 } from '@/content-engine';
+import { localized, localizedOutline } from './outline';
 import { ApiError } from '@/lib/api';
 import { isInternalContentId, internalContentPolicy } from '@/lib/internal-content';
 import type { Actor } from '@/lib/permissions';
@@ -42,12 +41,6 @@ const CATALOG_SELECT = `
   languages,
   default_language
 `;
-
-function localized(value: unknown, locale: Locale, defaultLocale: Locale): string {
-  if (typeof value === 'string') return value;
-  const map = recordOf(value);
-  return map ? resolveL10nString(map as L10nString, locale, defaultLocale) : '';
-}
 
 function localeOf(row: Record<string, unknown>): Locale {
   return row.default_language === 'en' ? 'en' : 'vi';
@@ -88,29 +81,6 @@ function localizedMeta(value: unknown, locale: Locale, defaultLocale: Locale) {
   };
 }
 
-function localizedOutline(value: unknown, locale: Locale, defaultLocale: Locale, statuses: Record<string, string>) {
-  const modules = recordOf(value)?.modules;
-  return {
-    modules: Array.isArray(modules) ? modules.flatMap((moduleValue) => {
-      const courseModule = recordOf(moduleValue);
-      if (!courseModule || typeof courseModule.id !== 'string') return [];
-      const items = Array.isArray(courseModule.items) ? courseModule.items.flatMap((itemValue) => {
-        const item = recordOf(itemValue);
-        if (!item || typeof item.id !== 'string' || !['lesson', 'exam', 'assignment'].includes(String(item.type))) return [];
-        return [{
-          id: item.id,
-          type: item.type,
-          title: localized(item.title, locale, defaultLocale),
-          required: item.required !== false,
-          status: statuses[item.id] ?? 'not_started',
-          ...(typeof item.estimatedMinutes === 'number' ? { estimatedMinutes: item.estimatedMinutes } : {}),
-        }];
-      }) : [];
-      return [{ id: courseModule.id, title: localized(courseModule.title, locale, defaultLocale), items }];
-    }) : [],
-  };
-}
-
 function catalogEntry(id: string, slug: unknown, row: Record<string, unknown>, locale: Locale) {
   const fallback = localeOf(row);
   return {
@@ -147,7 +117,7 @@ export async function listMyCourses(actor: Actor, locale: Locale, filters: Catal
       ...catalogEntry(pin.course_id, course.slug, row, locale),
       outline: row.outline,
       defaultLocale: localeOf(row),
-      enrollment: { status: pin.status, courseVersionId: pin.course_version_id },
+      enrollment: { status: pin.status, courseVersionId: pin.course_version_id, enrolledAt: pin.enrolled_at },
     }];
   });
 }

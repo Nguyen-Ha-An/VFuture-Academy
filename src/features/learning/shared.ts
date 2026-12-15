@@ -4,6 +4,9 @@ import type { CompletionFacts, CompletionRule } from '@/content-engine';
 import { eligibleAudienceBranch, type SuspendedSchoolAccess } from '@/features/learning/membership-access';
 import { ApiError } from '@/lib/api';
 import type { Actor } from '@/lib/permissions';
+import { recordOf } from './record';
+
+export { recordOf };
 
 export type QueryResult = { data: unknown; error: unknown | null };
 
@@ -36,12 +39,6 @@ export type OutlineItem = {
   title?: unknown;
   estimatedMinutes?: number;
 };
-
-export function recordOf(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
 
 export function recordsOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.flatMap((entry) => {
@@ -141,20 +138,29 @@ export async function loadCompletionRows(
   databaseFailure(assignmentResult.error, 'Assignment progress could not be loaded');
   databaseFailure(quizResult.error, 'Quiz progress could not be loaded');
 
+  return completionFromRecords(items, recordsOf(lessonResult.data), recordsOf(examResult.data),
+    recordsOf(assignmentResult.data), recordsOf(quizResult.data));
+}
+
+/** Item completion uses the same release and block rules on course pages and the dashboard. */
+export function completionFromRecords(
+  items: OutlineItem[], lessons: Record<string, unknown>[], exams: Record<string, unknown>[],
+  assignments: Record<string, unknown>[], quizzes: Record<string, unknown>[],
+): CompletionRows {
   const lessonProgress: CompletionRows['lessonProgress'] = {};
-  for (const row of recordsOf(lessonResult.data)) {
+  for (const row of lessons) {
     if (typeof row.item_id !== 'string' || !['not_started', 'in_progress', 'completed'].includes(String(row.status))) continue;
     lessonProgress[row.item_id] = row.status as CompletionRows['lessonProgress'][string];
   }
 
   const examGrades: CompletionFacts['examGrades'] = {};
-  for (const row of recordsOf(examResult.data)) {
+  for (const row of exams) {
     if (typeof row.item_id !== 'string' || typeof row.passed !== 'boolean') continue;
     examGrades[row.item_id] = { percent: finiteNumber(row.percent), passed: row.passed };
   }
 
   const assignmentStatus: CompletionFacts['assignmentStatus'] = {};
-  for (const row of recordsOf(assignmentResult.data)) {
+  for (const row of assignments) {
     if (typeof row.item_id !== 'string' || !['submitted', 'in_review', 'approved', 'changes_requested'].includes(String(row.status))) continue;
     const key = typeof row.block_id === 'string' ? row.block_id : row.item_id;
     const grade = oneRecord(row.grades);
@@ -169,7 +175,7 @@ export async function loadCompletionRows(
   }
 
   const quizBest: CompletionFacts['quizBest'] = {};
-  for (const row of recordsOf(quizResult.data)) {
+  for (const row of quizzes) {
     if (typeof row.item_id !== 'string' || typeof row.quiz_id !== 'string') continue;
     const key = `${row.item_id}/${row.quiz_id}`;
     quizBest[key] = Math.max(quizBest[key] ?? -1, finiteNumber(row.percent));
