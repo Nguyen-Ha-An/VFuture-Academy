@@ -20,7 +20,7 @@ try {
   await db.exec('reset role; set role service_role');
   const request = { id:'request',browser:'browser',params:{resource,challenge:'pkce'} };
   await rpc('start',request);
-    assert.deepEqual(await rpc('inspect',request),request.params);
+  assert.deepEqual(await rpc('inspect',request),request.params);
   assert.equal(await rpc('inspect',{...request,browser:'other'}),null);
   assert.deepEqual(await rpc('deny',request),request.params);
   assert.equal(await rpc('approve',request),null);
@@ -28,6 +28,7 @@ try {
   async function begin() {
     await rpc('start',request);
     assert.deepEqual(await rpc('inspect',request),request.params);
+    assert.equal(await rpc('approve',{...request,code:'wrong',user:'22222222-2222-4222-8222-222222222222'}),null);
     await rpc('approve',{...request,code:'code'});
   }
   await begin();
@@ -48,5 +49,14 @@ try {
   assert.equal(await rpc('disconnect',{id:grant.id}),true);
   assert.equal(await rpc('access',{hash:'c'}),null);
   assert.deepEqual(await rpc('list'),[]);
+  await begin();
+  await rpc('authorization_code',{...redeem,access:'d',refresh:'u',jti:'sixth'});
+  await db.exec("reset role; update academy_identity.mcp_credentials set expires=now() where hash='d'; set role service_role");
+  assert.equal(await rpc('access',{hash:'d'}),null);
+  await db.exec("reset role; update academy_identity.mcp_grants set expires=now(); set role service_role");
+  assert.equal(await rpc('refresh_token',{...rotate,hash:'u',jti:'seventh'}),null);
+  await begin();
+  await db.exec("reset role; update academy_identity.mcp_grants set created=now()-interval '3 minutes'; set role service_role");
+  assert.equal(await rpc('authorization_code',{...redeem,jti:'eighth'}),null);
   console.log('Studio OAuth service ACL, consent, redemption, rotation, replay and revocation passed');
 } finally { await db.close(); }

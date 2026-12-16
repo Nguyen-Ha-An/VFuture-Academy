@@ -41,7 +41,7 @@ export function endpoint(action: 'metadata' | 'authorize' | 'token' | 'revoke') 
       const base = issuer();
       const url = new URL(request.url);
       if (url.origin !== base) return failure();
-      const root = base + '/api/v1/oauth/';
+      const root = base + '/oauth2/';
       if (action === 'metadata') return Response.json({
         issuer: base, authorization_endpoint: root+'authorize', token_endpoint: root+'token',
         revocation_endpoint: root+'revoke', response_types_supported: ['code'],

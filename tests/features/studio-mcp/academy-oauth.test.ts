@@ -17,7 +17,7 @@ vi.mock('@/features/academy-oauth/store',async importOriginal=>({
 }));
 const base='https://academy.example';
 const resource=base+'/api/mcp';
-const root=base+'/api/v1/oauth/';
+const root=base+'/oauth2/';
 const verifier='v'.repeat(43);
 const params={client_id:clientId,redirect_uri:callback,state:'test',response_type:'code',resource,
   scope:'studio.read offline_access',code_challenge_method:'S256',code_challenge:challenge(verifier)};
@@ -44,6 +44,12 @@ describe('Academy personal OAuth',()=>{
   it.each([{redirect_uri:callback+'x'},{resource:base},{client_id:'unknown'},{code_challenge_method:'plain'},{scope:'admin'}])('rejects %j',async extra=>{
     expect((await authorize(extra)).status).toBe(400);
     expect(oauthStore).not.toHaveBeenCalled();
+  });
+  it('fails closed when the request store is unavailable',async()=>{
+    vi.mocked(oauthStore).mockRejectedValueOnce(new Error('synthetic internal failure'));
+    const response=await authorize();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({error:'temporarily_unavailable'});
   });
   it('requires signed client authentication and exchanges digests only',async()=>{
     const {privateKey,publicKey}=await generateKeyPair('RS256');
