@@ -1,5 +1,7 @@
 # Studio MCP operations
 
+For individual ChatGPT accounts on Azure use [Academy OAuth](mcp-academy.md) with STUDIO_MCP_PROVIDER=academy. The guidance below covers earlier providers.
+
 Independent Academy hosted MCP status: NOT VERIFIED. This page documents the legacy Supabase provider, which remains the default during migration. For `ACADEMY_BACKEND=azure`, follow [Microsoft Entra registered-client operations](mcp-entra.md); the Supabase registration, consent, session and revocation instructions below do not apply. Keep the feature disabled until the selected provider's hosted gate passes. Do not infer Academy readiness from the old monolith endpoint or grants.
 
 ## What the connection does

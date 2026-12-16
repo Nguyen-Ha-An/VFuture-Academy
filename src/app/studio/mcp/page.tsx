@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { issuer } from '@/features/academy-oauth/provider';
 import { academyBackend } from '@/lib/identity/provider';
 import { forbidden } from 'next/navigation';
 
@@ -24,11 +26,13 @@ export default async function StudioMcpPage() {
         state = { kind: 'restricted' };
       } else {
         const azure = academyBackend() === 'azure';
-        if (azure) readMcpEntraConfiguration();
+        const personal = academyOAuth();
+        if (personal) issuer();
+        else if (azure) readMcpEntraConfiguration();
         let endpoint: string | null = null;
         try { endpoint = mcpResourceUrl().toString(); } catch { /* A bad deployment URL must never be offered to clients. */ }
         state = endpoint
-          ? { kind: mcpEnabled() ? 'enabled' : 'disabled', endpoint, ...(azure ? { provider: 'azure' as const } : {}) }
+          ? { kind: mcpEnabled() ? 'enabled' : 'disabled', endpoint, ...(personal ? { provider: 'academy' as const } : azure ? { provider: 'azure' as const } : {}) }
           : { kind: 'unavailable' };
       }
     } catch {

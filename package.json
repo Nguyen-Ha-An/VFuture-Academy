@@ -116,6 +116,7 @@
     "exceljs": "4.4.0",
     "gsap": "^3.15.0",
     "image-size": "2.0.2",
+    "jose": "6.2.12",
     "jsonc-parser": "^3.3.1",
     "jszip": "^3.10.1",
     "lucide-react": "^1.39.0",

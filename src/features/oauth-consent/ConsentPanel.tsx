@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { allowedConsentReturn } from './redirect-allowlist';
 
 export type ConsentPanelState =
-  | { kind: 'ready'; authorizationId: string; callback: string; host: string; clientName: string; scopes: string[]; accountEmail: string }
+  | { kind: 'ready'; academy?: boolean; authorizationId: string; callback: string; host: string; clientName: string; scopes: string[]; accountEmail: string }
   | { kind: 'unsafe'; authorizationId: string }
   | { kind: 'redirect'; redirectUrl: string }
   | { kind: 'tester' | 'access' | 'missing' | 'expired' | 'unavailable' | 'microsoft' };
@@ -111,7 +111,7 @@ export function ConsentPanel({ state }: { state: ConsentPanelState }) {
                 <li>{t('readCourses')}</li>
                 <li>{t('answerKeys')}</li>
                 <li>{t('readOnlyTools')}</li>
-                <li>{t('tokenScope')}</li>
+                <li>{state.academy ? (locale === 'vi' ? 'ChatGPT cá nhân có thể nhận nội dung và đáp án bạn được phép xem trong 30 ngày. Gỡ quyền trong Ứng dụng đã kết nối.' : 'Your personal ChatGPT account can receive permitted course content and answer keys for 30 days. Revoke access in Connected apps.') : t('tokenScope')}</li>
               </ul>
             </div>
 

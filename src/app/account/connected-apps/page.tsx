@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { oauthStore } from '@/features/academy-oauth/store';
 import { academyBackend } from '@/lib/identity/provider';
 import type { Metadata } from 'next';
 import { getLocale } from 'next-intl/server';
@@ -39,6 +41,17 @@ export default async function ConnectedAppsPage() {
   const [user, locale, theme] = await Promise.all([
     requireUser('/account/connected-apps'), getLocale(), readWorkspaceTheme(),
   ]);
+  if (academyOAuth()) {
+    let result: ConnectedAppsState = { kind: 'unavailable' };
+    try {
+      const grants = await oauthStore<Array<{ id: string; created: string; expires: string }>>('list', { user: user.id });
+      result = { kind: 'ready', academy: true, apps: grants.map(grant => ({
+        clientId: grant.id, grantedAt: grant.created, scopes: ['studio.read'],
+        name: 'ChatGPT · VF Studio · ' + new Date(grant.created).toLocaleString(locale, { timeZone: 'Asia/Ho_Chi_Minh' }),
+      })) };
+    } catch { /* Keep failure distinct from an empty list. */ }
+    return <ConnectedAppsPanel state={result} accountEmail={user.email ?? user.id} locale={locale === 'en' ? 'en' : 'vi'} theme={theme} />;
+  }
   if (academyBackend() === 'azure') {
     return <ConnectedAppsPanel state={{ kind: 'microsoft' }} accountEmail={user.email ?? user.id} locale={locale === 'en' ? 'en' : 'vi'} theme={theme} />;
   }

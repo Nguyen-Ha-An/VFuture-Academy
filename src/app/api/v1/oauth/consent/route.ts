@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { consentRequest } from '@/features/academy-oauth/consent';
 import { academyBackend } from '@/lib/identity/provider';
 import { z } from 'zod';
 
@@ -46,7 +48,7 @@ export const POST = withHandler(async (request) => {
   }
 
   const user = await requireApiUser();
-  if (academyBackend() === 'azure') {
+  if (academyBackend() === 'azure' && !academyOAuth()) {
     throw new ApiError(409, 'MICROSOFT_MANAGED_CONSENT', 'Start authorization in your registered Microsoft client. Microsoft manages this connection.');
   }
   const { actor } = await getStudioContext();
@@ -66,6 +68,11 @@ export const POST = withHandler(async (request) => {
     throw new ApiError(403, 'MCP_ACCESS_BLOCKED', 'Studio MCP access is blocked for this account');
   }
   const { authorizationId, decision } = await parseBody(Decision, request, { maxBytes: 2_048 });
+  if (academyOAuth()) {
+    const { redirectUrl } = await consentRequest(authorizationId, decision, user.id);
+    logMcpEvent({ event: 'consent', outcome: decision, userId: user.id });
+    return ok({ redirectUrl }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const client = await supabaseUser();
   const detailsResult = await client.auth.oauth.getAuthorizationDetails(authorizationId);
   if (detailsResult.error || !detailsResult.data || typeof detailsResult.data !== 'object') {

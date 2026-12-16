@@ -44,6 +44,7 @@ try {
   const azureSqlEnvironment = {
     PGLITE_MODULE_PATH: join(sqlRuntime, 'node_modules/@electric-sql/pglite'),
   };
+  run(process.execPath, ['scripts/azure-core/rehearse-studio-oauth.mjs'], azureSqlEnvironment);
   run(process.execPath, ['scripts/azure-core/rehearse.mjs'], azureSqlEnvironment);
   run(process.execPath, ['scripts/azure-core/rehearse-forward.mjs']);
   run(process.execPath, ['scripts/azure-core/rehearse-forward-53.mjs']);

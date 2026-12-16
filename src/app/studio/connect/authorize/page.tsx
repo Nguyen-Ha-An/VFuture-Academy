@@ -1,3 +1,7 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { consentRequest } from '@/features/academy-oauth/consent';
+import { callback } from '@/features/academy-oauth/provider';
+import { requireUser } from '@/lib/auth';
 import { academyBackend } from '@/lib/identity/provider';
 import { ConsentPanel, type ConsentPanelState } from '@/features/oauth-consent/ConsentPanel';
 import { hasStudioConsentAccess, isConsentTester } from '@/features/oauth-consent/admission';
@@ -21,7 +25,7 @@ export default async function StudioConnectPage({ searchParams }: PageProps) {
 
   if (!mcpEnabled()) {
     state = { kind: 'unavailable' };
-  } else if (academyBackend() === 'azure') {
+  } else if (academyBackend() === 'azure' && !academyOAuth()) {
     state = { kind: 'microsoft' };
   } else if (typeof authorizationId !== 'string' || authorizationId.length === 0 || authorizationId.length > 256) {
     state = { kind: 'missing' };
@@ -34,6 +38,12 @@ export default async function StudioConnectPage({ searchParams }: PageProps) {
       if (await isMcpAccessBlocked(actor.userId, supabaseService())) {
         state = { kind: 'access' };
       } else {
+        if (academyOAuth()) {
+          const { scopes } = await consentRequest(authorizationId, undefined, actor.userId);
+          const user = await requireUser();
+          return <ConsentPanel state={{ kind: 'ready', academy: true, authorizationId, callback,
+            host: 'chatgpt.com', clientName: 'ChatGPT', scopes, accountEmail: user.email ?? actor.userId }} />;
+        }
         const client = await supabaseUser();
         const { data, error } = await client.auth.oauth.getAuthorizationDetails(authorizationId);
         if (error || !data) {

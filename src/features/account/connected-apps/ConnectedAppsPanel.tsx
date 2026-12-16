@@ -16,7 +16,7 @@ export type ConnectedApp = {
   grantedAt: string;
 };
 
-export type ConnectedAppsState = { kind: 'ready'; apps: ConnectedApp[] } | { kind: 'unavailable' | 'microsoft' };
+export type ConnectedAppsState = { kind: 'ready'; academy?: boolean; apps: ConnectedApp[] } | { kind: 'unavailable' | 'microsoft' };
 
 export function ConnectedAppsPanel({ state, accountEmail, locale, theme }: {
   state: ConnectedAppsState;
@@ -24,7 +24,11 @@ export function ConnectedAppsPanel({ state, accountEmail, locale, theme }: {
   locale: ConnectedAppsLocale;
   theme: WorkspaceTheme;
 }) {
-  const t = connectedAppsCopy[locale];
+  const t = state.kind === 'ready' && state.academy ? {
+    ...connectedAppsCopy[locale],
+    confirmDescription: locale === 'vi' ? 'Kết nối này sẽ mất quyền truy cập ngay.' : 'This connection will lose access immediately.',
+    removed: locale === 'vi' ? 'Đã gỡ quyền kết nối.' : 'Connection revoked.',
+  } : connectedAppsCopy[locale];
   const [apps, setApps] = useState(state.kind === 'ready' ? state.apps : []);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);

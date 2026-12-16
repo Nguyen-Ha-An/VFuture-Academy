@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { scope } from '@/features/academy-oauth/provider';
 import 'server-only';
 
 import { createMcpHandler, McpServer, type AuthInfo } from '@modelcontextprotocol/server';
@@ -74,7 +76,7 @@ export function serveStudioMcp(
   const authInfo: AuthInfo = {
     token: principal.token,
     clientId: principal.verified.clientId,
-    scopes: ['openid', 'email'],
+    scopes: academyOAuth() ? [scope] : ['openid', 'email'],
     expiresAt: principal.verified.expiresAt,
     resource,
     extra: { studioState: { toolContext, actor: principal.actor } satisfies RequestServerState },

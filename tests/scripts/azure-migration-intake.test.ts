@@ -28,7 +28,7 @@ it('appends both Files journals and the staff migrations after the fixed teacher
   const artifact=buildAzureSchema();
   expect(artifact.receipt.migrations.map(migration=>migration.file)).toEqual(eligible);
   expect(azureSchemaStepNames()).toEqual(artifact.steps.map(step=>step.id));
-  expect(artifact.steps).toHaveLength(eligible.length + 8);
+  expect(artifact.steps).toHaveLength(eligible.length + 9);
 });
 it.each([
   ['20261105020000_teaching_permissions_activation.sql','11cb8a40fc391217127bad255fefb375654902ff2ea7b93e51eb87bae562f679'],

@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { oauthStore } from '@/features/academy-oauth/store';
 import { academyBackend } from '@/lib/identity/provider';
 import { z } from 'zod';
 
@@ -19,11 +21,15 @@ export const POST = withHandler(async (request) => {
   }
 
   const user = await requireApiUser();
-  if (academyBackend() === 'azure') {
+  if (academyBackend() === 'azure' && !academyOAuth()) {
     throw new ApiError(409, 'MICROSOFT_MANAGED_GRANTS', 'Microsoft manages these authorizations. Contact your Academy administrator to remove access.');
   }
   await enforceRateLimit(supabaseService(), userRateLimitKey('oauth:grant-revoke', user.id), revokeLimit);
   const { clientId } = await parseBody(RevokeGrantInput, request, { maxBytes: 512 });
+  if (academyOAuth()) {
+    if (!await oauthStore('disconnect', { user: user.id, id: clientId })) throw new ApiError(404, 'GRANT_NOT_FOUND', 'Authorization not found');
+    return ok({ revoked: true }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const client = await supabaseUser();
 
   let listed: Awaited<ReturnType<typeof client.auth.oauth.listGrants>>;

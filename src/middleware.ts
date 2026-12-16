@@ -27,7 +27,8 @@ export async function middleware(request: NextRequest) {
   const response = academyBackend() === 'azure' ? NextResponse.next({ request }) : await updateSession(request);
   response.headers.set('Content-Security-Policy', contentSecurityPolicy);
   // Private invitation URLs can also travel through login as a return path.
-  if (pathname.startsWith('/invite/') || request.nextUrl.searchParams.get('next')?.startsWith('/invite/')) {
+  if (pathname === '/studio/connect/authorize' || request.nextUrl.searchParams.get('next')?.startsWith('/studio/connect/authorize')
+    || pathname.startsWith('/invite/') || request.nextUrl.searchParams.get('next')?.startsWith('/invite/')) {
     response.headers.set('Referrer-Policy', 'no-referrer');
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');

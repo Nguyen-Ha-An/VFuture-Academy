@@ -1,3 +1,6 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { verifyAcademyToken } from '@/features/academy-oauth/store';
+import { hasStudioConsentAccess } from '@/features/oauth-consent/admission';
 import 'server-only';
 
 import { createClient } from '@supabase/supabase-js';
@@ -40,7 +43,9 @@ export async function resolveMcpPrincipal(
   const token = bearerToken(request);
   assertMcpSessionCheck();
   let verified: VerifiedMcpToken;
-  if (academyBackend() === 'azure') {
+  if (academyOAuth()) {
+    verified = await verifyAcademyToken(token);
+  } else if (academyBackend() === 'azure') {
     verified = await verifyEntraMcpToken(token);
   } else {
     // Legacy JWT JWKS requests need the configured Supabase gateway key.
@@ -72,5 +77,6 @@ export async function resolveMcpPrincipal(
     throw new StudioMcpError('SERVICE_UNAVAILABLE');
   }
   if (actor.authorization?.accountStatus === 'suspended') throw new StudioMcpError('ACCOUNT_SUSPENDED');
+  if (academyOAuth() && !hasStudioConsentAccess(actor)) throw new StudioMcpError('PERMISSION_DENIED');
   return { token, verified, actor };
 }

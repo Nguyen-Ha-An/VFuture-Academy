@@ -16,6 +16,7 @@ const suffixSteps=[
   ['account-access.sql',new URL('account-access.sql',import.meta.url)],
   ['src/lib/identity/recovery-sessions.sql',new URL('src/lib/identity/recovery-sessions.sql',root),'20261120000100_secure_school_invitations.sql'],
   ['owner-reservations.sql',new URL('owner-reservations.sql',import.meta.url),'20261120000400_limit_owner_reservations.sql'],
+  ['src/lib/identity/studio-oauth.sql',new URL('src/lib/identity/studio-oauth.sql',root),'20261215000200_invitation_lookup_indexes.sql'],
 ];
 function suffixAt(boundary){
   return suffixSteps.filter(([, ,since])=>since===undefined||boundary>=since);

@@ -1,3 +1,5 @@
+import { academyOAuth } from '@/features/academy-oauth/provider';
+import { scope } from '@/features/academy-oauth/provider';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { authoringProfileVersion } from '@/content-engine/authoring';
 import { criticalProfileRules } from '@/content-engine/authoring/rules';
@@ -92,6 +94,7 @@ export function defineStudioTool<T extends z.ZodType<Record<string, unknown>>>(
     description: `${definition.description}\n\n${RULES.join(' ')}`,
     inputSchema: definition.inputSchema,
     outputSchema: definition.outputSchema ?? COMMON_OUTPUT_SCHEMA,
+    ...(academyOAuth() ? { _meta: { securitySchemes: [{ type: 'oauth2', scopes: [scope] }] } } : {}),
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,

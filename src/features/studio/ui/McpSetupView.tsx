@@ -11,13 +11,14 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { StaffPageHeader } from '@/features/workspace/ui/StaffPageHeader';
 
 export type McpSetupState =
-  | { kind: 'enabled' | 'disabled'; endpoint: string; provider?: 'azure' }
+  | { kind: 'enabled' | 'disabled'; endpoint: string; provider?: 'azure' | 'academy' }
   | { kind: 'restricted' | 'unavailable' };
 
 export function McpSetupView({ state }: { state: McpSetupState }) {
   const t = useTranslations('staffUi.studio.mcp');
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const enabled = state.kind === 'enabled';
+  const personal = 'provider' in state && state.provider === 'academy';
   const azure = 'provider' in state && state.provider === 'azure';
 
   async function copyEndpoint(endpoint: string) {
@@ -67,10 +68,12 @@ export function McpSetupView({ state }: { state: McpSetupState }) {
           <Card role="region" aria-labelledby="mcp-connect" className="gap-4">
             <CardHeader>
               <h2 id="mcp-connect" className="text-sm font-medium leading-normal">{t('connect.title')}</h2>
-              <p className="text-sm leading-normal text-muted-foreground">{t(azure ? 'azure.description' : 'connect.description')}</p>
+              <p className="text-sm leading-normal text-muted-foreground">{t(personal ? 'connect.chatgpt' : azure ? 'azure.description' : 'connect.description')}</p>
             </CardHeader>
             <CardContent>
-              {azure ? <div className="space-y-3 text-sm leading-normal text-muted-foreground">
+              {personal ? <div className="space-y-3 text-sm leading-relaxed">
+                <p>{t('personal.setup')}</p><p>{t('personal.help')}</p>
+              </div> : azure ? <div className="space-y-3 text-sm leading-normal text-muted-foreground">
                 <p>{t('azure.setup')}</p>
                 <p>{t('azure.compatibility')}</p>
               </div> : <ul className="divide-y divide-border text-sm leading-normal">
@@ -99,7 +102,7 @@ export function McpSetupView({ state }: { state: McpSetupState }) {
             <CardContent className="space-y-2 text-sm leading-normal text-muted-foreground">
               <p>{t('before.signIn')}</p>
               <p>{t('before.content')}</p>
-              <p>{t(azure ? 'azure.token' : 'before.token')}</p>
+              <p>{t(personal ? 'personal.duration' : azure ? 'azure.token' : 'before.token')}</p>
               <p>{t('before.workflow')}</p>
             </CardContent>
           </Card>
